@@ -38,7 +38,16 @@ import {
   SendKeyToViewInputSchema,
   type SendKeyToViewInput
 } from '@shared/keyboardSchemas'
+import {
+  UnlockInputSchema,
+  UpdateLockSettingsInputSchema,
+  type LockScreenPublicState,
+  type UnlockInput,
+  type UnlockResult,
+  type UpdateLockSettingsInput
+} from '@shared/lockSchemas'
 import type { ConfigStore } from '../config/configStore'
+import type { LockScreenController } from '../security/lockScreenController'
 import type { TlsTrustStore } from '../security/tlsTrustStore'
 import { serializeServicesYaml, validateServicesYaml } from '../services/servicesValidator'
 import type { ViewManager } from '../views/viewManager'
@@ -51,6 +60,7 @@ export interface RegisterHandlersDeps {
   settingsStore: ConfigStore<AppSettings>
   servicesStore: ConfigStore<ServicesConfig>
   tlsTrustStore: TlsTrustStore
+  lockScreenController: LockScreenController
   viewManager: ViewManager
   effects: WindowEffectsController
   getMainWindow: () => BrowserWindow | null
@@ -67,6 +77,7 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
     settingsStore,
     servicesStore,
     tlsTrustStore,
+    lockScreenController,
     viewManager,
     effects,
     getMainWindow,
@@ -293,6 +304,35 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
     IPC_CHANNELS.KEYBOARD_SEND_KEY_TO_VIEW,
     SendKeyToViewInputSchema,
     (input) => viewManager.sendKeyboardKey(input.serviceId, input.key)
+  )
+
+  // --- Lock Screen Security ---
+  registerIpcHandler<void, LockScreenPublicState>(
+    ipcMain,
+    IPC_CHANNELS.LOCK_GET_STATE,
+    null,
+    () => lockScreenController.getPublicState()
+  )
+
+  registerIpcHandler<UpdateLockSettingsInput, LockScreenPublicState>(
+    ipcMain,
+    IPC_CHANNELS.LOCK_UPDATE_SETTINGS,
+    UpdateLockSettingsInputSchema,
+    (input) => lockScreenController.updateSettings(input)
+  )
+
+  registerIpcHandler<void, LockScreenPublicState>(
+    ipcMain,
+    IPC_CHANNELS.LOCK_LOCK_NOW,
+    null,
+    () => lockScreenController.lockNow()
+  )
+
+  registerIpcHandler<UnlockInput, UnlockResult>(
+    ipcMain,
+    IPC_CHANNELS.LOCK_UNLOCK,
+    UnlockInputSchema,
+    (input) => lockScreenController.unlock(input.password)
   )
 
   // --- App Lifecycle ---

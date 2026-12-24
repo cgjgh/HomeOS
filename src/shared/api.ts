@@ -22,6 +22,11 @@ import type {
   ViewState
 } from './viewsSchemas'
 import type { ViewBlurEvent, ViewFocusEvent } from './keyboardSchemas'
+import type {
+  LockScreenPublicState,
+  UnlockResult,
+  UpdateLockSettingsInput
+} from './lockSchemas'
 
 export interface HomeOsApi {
   getAppInfo: () => Promise<IpcResult<AppInfo>>
@@ -47,6 +52,12 @@ export interface HomeOsApi {
   sendKeyToView: (serviceId: string, key: string) => Promise<IpcResult<boolean>>
   onViewInputFocus: (callback: (event: ViewFocusEvent) => void) => () => void
   onViewInputBlur: (callback: (event: ViewBlurEvent) => void) => () => void
+  getLockState: () => Promise<IpcResult<LockScreenPublicState>>
+  updateLockSettings: (input: UpdateLockSettingsInput) => Promise<IpcResult<LockScreenPublicState>>
+  lockNow: () => Promise<IpcResult<LockScreenPublicState>>
+  unlock: (password: string) => Promise<IpcResult<UnlockResult>>
+  reportUserActivity: () => void
+  onLockStateChanged: (callback: (state: LockScreenPublicState) => void) => () => void
   reload: () => Promise<IpcResult<void>>
   forceReload: () => Promise<IpcResult<void>>
   relaunch: () => Promise<IpcResult<void>>

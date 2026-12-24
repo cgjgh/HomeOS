@@ -11,6 +11,7 @@ import type {
   ViewState
 } from '@shared/viewsSchemas'
 import type { ViewBlurEvent, ViewFocusEvent } from '@shared/keyboardSchemas'
+import type { LockScreenPublicState, UpdateLockSettingsInput } from '@shared/lockSchemas'
 
 const homeOsApi: HomeOsApi = {
   getAppInfo: () => ipcRenderer.invoke(IPC_CHANNELS.APP_GET_INFO),
@@ -66,6 +67,21 @@ const homeOsApi: HomeOsApi = {
     ipcRenderer.on(IPC_CHANNELS.KEYBOARD_VIEW_BLUR, listener)
     return () => {
       ipcRenderer.removeListener(IPC_CHANNELS.KEYBOARD_VIEW_BLUR, listener)
+    }
+  },
+  getLockState: () => ipcRenderer.invoke(IPC_CHANNELS.LOCK_GET_STATE),
+  updateLockSettings: (input: UpdateLockSettingsInput) =>
+    ipcRenderer.invoke(IPC_CHANNELS.LOCK_UPDATE_SETTINGS, input),
+  lockNow: () => ipcRenderer.invoke(IPC_CHANNELS.LOCK_LOCK_NOW),
+  unlock: (password: string) => ipcRenderer.invoke(IPC_CHANNELS.LOCK_UNLOCK, { password }),
+  reportUserActivity: () => ipcRenderer.send(IPC_CHANNELS.LOCK_REPORT_ACTIVITY),
+  onLockStateChanged: (callback: (state: LockScreenPublicState) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, payload: LockScreenPublicState): void => {
+      callback(payload)
+    }
+    ipcRenderer.on(IPC_CHANNELS.LOCK_STATE_CHANGED, listener)
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.LOCK_STATE_CHANGED, listener)
     }
   },
   reload: () => ipcRenderer.invoke(IPC_CHANNELS.APP_RELOAD),

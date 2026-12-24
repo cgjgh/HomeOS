@@ -6,6 +6,7 @@ import { resolveTheme, useAppStore } from '@/stores/useAppStore'
 import { useServicesStore } from '@/stores/useServicesStore'
 import { useViewStore } from '@/stores/useViewStore'
 import { setLastShellTarget, useKeyboardStore } from '@/stores/useKeyboardStore'
+import { useLockStore } from '@/stores/useLockStore'
 import { TopBar } from './TopBar'
 import { Sidebar } from './Sidebar'
 import { DashboardView } from '@/components/dashboard/DashboardView'
@@ -14,12 +15,15 @@ import { AppSettingsDialog } from '@/components/settings/AppSettingsDialog'
 import { ServiceManagerDialog } from '@/components/settings/ServiceManagerDialog'
 import { KeyboardSettingsDialog } from '@/components/settings/KeyboardSettingsDialog'
 import { VirtualKeyboard } from '@/components/keyboard/VirtualKeyboard'
+import { LockScreenOverlay } from '@/components/lock/LockScreenOverlay'
 
 export function ShellLayout(): React.JSX.Element {
   const lastShellInputRef = useRef<HTMLElement | null>(null)
+  const lastActivitySentRef = useRef(0)
 
   const settings = useAppStore((s) => s.settings)
   const activeDialog = useAppStore((s) => s.activeDialog)
+  const closeDialog = useAppStore((s) => s.closeDialog)
   const appError = useAppStore((s) => s.error)
   const clearAppError = useAppStore((s) => s.clearError)
 
@@ -32,15 +36,45 @@ export function ShellLayout(): React.JSX.Element {
   const clearViewError = useViewStore((s) => s.clearError)
   const setOverlayHidden = useViewStore((s) => s.setOverlayHidden)
 
+  const isLocked = useLockStore((s) => s.isLocked)
+
   const activeViewState = activeServiceId ? viewStates[activeServiceId] : undefined
   const shouldHideNativeView =
     activeDialog !== null ||
+    isLocked ||
     Boolean(activeViewState?.error) ||
     Boolean(activeViewState?.certError)
 
   useEffect(() => {
     void setOverlayHidden(shouldHideNativeView)
   }, [shouldHideNativeView, setOverlayHidden])
+
+  // Close open dialogs when the screen locks
+  useEffect(() => {
+    if (isLocked && activeDialog !== null) {
+      closeDialog()
+    }
+  }, [isLocked, activeDialog, closeDialog])
+
+  // Throttled user activity reporting for main-process idle lock timer
+  useEffect(() => {
+    const report = (): void => {
+      const now = Date.now()
+      if (now - lastActivitySentRef.current < 2000) return
+      lastActivitySentRef.current = now
+      window.homeos?.reportUserActivity()
+    }
+
+    const events = ['pointerdown', 'keydown', 'touchstart', 'mousemove'] as const
+    for (const evt of events) {
+      window.addEventListener(evt, report, { passive: true })
+    }
+    return () => {
+      for (const evt of events) {
+        window.removeEventListener(evt, report)
+      }
+    }
+  }, [])
 
   // Track shell input focus to auto-open virtual keyboard when enabled
   useEffect(() => {
@@ -121,13 +155,15 @@ export function ShellLayout(): React.JSX.Element {
         </main>
       </div>
 
-      {activeDialog === null && (
+      {activeDialog === null && !isLocked && (
         <VirtualKeyboard getShellTarget={() => lastShellInputRef.current} />
       )}
 
       <AppSettingsDialog />
       <ServiceManagerDialog />
       <KeyboardSettingsDialog />
+
+      {isLocked && <LockScreenOverlay />}
     </div>
   )
 }

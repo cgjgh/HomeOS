@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
 import * as Switch from '@radix-ui/react-switch'
 import { Icon } from '@iconify/react'
@@ -6,12 +7,23 @@ import { cn } from '@/lib/cn'
 import { useAppStore } from '@/stores/useAppStore'
 import { useViewStore } from '@/stores/useViewStore'
 import { useKeyboardStore } from '@/stores/useKeyboardStore'
+import { useLockStore } from '@/stores/useLockStore'
 import { VirtualKeyboard } from '@/components/keyboard/VirtualKeyboard'
 
 const THEME_OPTIONS: { value: ThemeMode; label: string; icon: string }[] = [
   { value: 'dark', label: 'Dark', icon: 'lucide:moon' },
   { value: 'light', label: 'Light', icon: 'lucide:sun' },
   { value: 'system', label: 'System', icon: 'lucide:monitor' }
+]
+
+const LOCK_TIMEOUT_OPTIONS: { label: string; value: number }[] = [
+  { label: '10 Seconds', value: 10_000 },
+  { label: '30 Seconds', value: 30_000 },
+  { label: '1 Minute', value: 60_000 },
+  { label: '5 Minutes', value: 300_000 },
+  { label: '15 Minutes', value: 900_000 },
+  { label: '30 Minutes', value: 1_800_000 },
+  { label: '1 Hour', value: 3_600_000 }
 ]
 
 export function AppSettingsDialog(): React.JSX.Element {
@@ -27,7 +39,53 @@ export function AppSettingsDialog(): React.JSX.Element {
   const refreshPoolStatus = useViewStore((s) => s.refreshPoolStatus)
   const kbVisible = useKeyboardStore((s) => s.visible)
 
+  const lockState = useLockStore()
+  const [lockEnabled, setLockEnabled] = useState(lockState.isEnabled)
+  const [lockTimeoutMs, setLockTimeoutMs] = useState(lockState.timeoutMs)
+  const [lockOnSuspend, setLockOnSuspend] = useState(lockState.lockOnSuspend)
+  const [currentPassword, setCurrentPassword] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [lockStatus, setLockStatus] = useState<{ type: 'success' | 'error'; message: string } | null>(null)
+  const wasOpenRef = useRef(false)
+
   const open = activeDialog === 'app-settings'
+
+  useEffect(() => {
+    if (open && !wasOpenRef.current) {
+      const latest = useLockStore.getState()
+      setLockEnabled(latest.isEnabled)
+      setLockTimeoutMs(latest.timeoutMs)
+      setLockOnSuspend(latest.lockOnSuspend)
+      setCurrentPassword('')
+      setNewPassword('')
+      setConfirmPassword('')
+      setLockStatus(null)
+    }
+    wasOpenRef.current = open
+  }, [open])
+
+  const handleSaveLockSettings = async (): Promise<void> => {
+    if (newPassword && newPassword !== confirmPassword) {
+      setLockStatus({ type: 'error', message: 'Passwords do not match.' })
+      return
+    }
+    const res = await lockState.updateSettings({
+      isEnabled: lockEnabled,
+      timeoutMs: lockTimeoutMs,
+      lockOnSuspend,
+      currentPassword: currentPassword || undefined,
+      newPassword: newPassword || undefined
+    })
+    if (res.ok) {
+      setCurrentPassword('')
+      setNewPassword('')
+      setConfirmPassword('')
+      setLockStatus({ type: 'success', message: 'Lock screen settings saved.' })
+    } else {
+      setLockStatus({ type: 'error', message: res.error ?? 'Failed to save lock settings.' })
+    }
+  }
 
   const handleRelaunch = (): void => {
     void window.homeos?.relaunch()
@@ -276,6 +334,170 @@ export function AppSettingsDialog(): React.JSX.Element {
                     ))}
                   </ul>
                 )}
+              </div>
+            </section>
+
+            <section className="flex flex-col gap-3">
+              <h3 className="text-xs font-semibold tracking-wider uppercase" style={{ color: 'var(--text-muted)' }}>
+                Lock Screen Security
+              </h3>
+
+              <SettingSwitchRow
+                id="lock-enabled"
+                label="Enable Inactivity Lock"
+                description="Require password/PIN after idle timeout."
+                checked={lockEnabled}
+                onCheckedChange={(checked) => {
+                  setLockStatus(null)
+                  setLockEnabled(checked)
+                }}
+              />
+
+              <SettingSwitchRow
+                id="lock-on-suspend"
+                label="Lock on System Sleep"
+                description="Lock automatically when the device suspends."
+                checked={lockOnSuspend}
+                onCheckedChange={(checked) => {
+                  setLockStatus(null)
+                  setLockOnSuspend(checked)
+                }}
+              />
+
+              <div
+                className="flex items-center justify-between gap-4 rounded-xl border px-4 py-3"
+                style={{
+                  backgroundColor: 'var(--bg-elevated)',
+                  borderColor: 'var(--border-subtle)'
+                }}
+              >
+                <label htmlFor="lock-timeout" className="text-sm font-medium">
+                  Auto-lock Timeout
+                </label>
+                <select
+                  id="lock-timeout"
+                  value={lockTimeoutMs}
+                  onChange={(e) => {
+                    setLockStatus(null)
+                    setLockTimeoutMs(Number(e.target.value))
+                  }}
+                  className="h-10 rounded-lg border px-3 text-sm outline-none focus:border-[var(--accent)]"
+                  style={{
+                    backgroundColor: 'var(--bg-surface)',
+                    borderColor: 'var(--border-subtle)'
+                  }}
+                >
+                  {LOCK_TIMEOUT_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div
+                className="flex flex-col gap-2.5 rounded-xl border p-4"
+                style={{
+                  backgroundColor: 'var(--bg-elevated)',
+                  borderColor: 'var(--border-subtle)'
+                }}
+              >
+                {lockState.hasPassword && (
+                  <label className="flex flex-col gap-1 text-xs font-medium">
+                    Current Password
+                    <input
+                      id="lock-current-password"
+                      type="password"
+                      value={currentPassword}
+                      onChange={(e) => {
+                        setLockStatus(null)
+                        setCurrentPassword(e.target.value)
+                      }}
+                      className="h-10 rounded-lg border px-3 text-sm outline-none focus:border-[var(--accent)]"
+                      style={{
+                        backgroundColor: 'var(--bg-surface)',
+                        borderColor: 'var(--border-subtle)'
+                      }}
+                    />
+                  </label>
+                )}
+
+                <label className="flex flex-col gap-1 text-xs font-medium">
+                  New Password
+                  <input
+                    id="lock-new-password"
+                    type="password"
+                    value={newPassword}
+                    onChange={(e) => {
+                      setLockStatus(null)
+                      setNewPassword(e.target.value)
+                    }}
+                    placeholder={
+                      lockState.hasPassword
+                        ? 'Leave blank to keep current password'
+                        : 'Minimum 4 characters'
+                    }
+                    className="h-10 rounded-lg border px-3 text-sm outline-none focus:border-[var(--accent)]"
+                    style={{
+                      backgroundColor: 'var(--bg-surface)',
+                      borderColor: 'var(--border-subtle)'
+                    }}
+                  />
+                </label>
+
+                <label className="flex flex-col gap-1 text-xs font-medium">
+                  Confirm Password
+                  <input
+                    id="lock-confirm-password"
+                    type="password"
+                    value={confirmPassword}
+                    onChange={(e) => {
+                      setLockStatus(null)
+                      setConfirmPassword(e.target.value)
+                    }}
+                    className="h-10 rounded-lg border px-3 text-sm outline-none focus:border-[var(--accent)]"
+                    style={{
+                      backgroundColor: 'var(--bg-surface)',
+                      borderColor: 'var(--border-subtle)'
+                    }}
+                  />
+                </label>
+
+                {lockStatus && (
+                  <div
+                    role="alert"
+                    data-testid="lock-settings-status"
+                    className={cn(
+                      'rounded-lg border px-3 py-2 text-xs font-medium',
+                      lockStatus.type === 'success'
+                        ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
+                        : 'border-red-500/40 bg-red-500/10 text-red-300'
+                    )}
+                  >
+                    {lockStatus.message}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap justify-end gap-2 pt-1">
+                  {lockState.hasPassword && (
+                    <button
+                      type="button"
+                      onClick={() => void lockState.lockNow()}
+                      className="touch-target cursor-pointer rounded-xl border px-3.5 text-xs font-medium hover:bg-[var(--bg-hover)]"
+                      style={{ borderColor: 'var(--border-subtle)' }}
+                    >
+                      Lock Now
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => void handleSaveLockSettings()}
+                    className="touch-target cursor-pointer rounded-xl px-4 text-xs font-semibold text-white"
+                    style={{ backgroundColor: 'var(--accent)' }}
+                  >
+                    Save Lock Settings
+                  </button>
+                </div>
               </div>
             </section>
 

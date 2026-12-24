@@ -30,7 +30,13 @@ export const IPC_CHANNELS = {
   TLS_REVOKE_HOST: 'tls:revoke-host',
   KEYBOARD_SEND_KEY_TO_VIEW: 'keyboard:send-key-to-view',
   KEYBOARD_VIEW_FOCUS: 'keyboard:view-focus',
-  KEYBOARD_VIEW_BLUR: 'keyboard:view-blur'
+  KEYBOARD_VIEW_BLUR: 'keyboard:view-blur',
+  LOCK_GET_STATE: 'lock:get-state',
+  LOCK_UPDATE_SETTINGS: 'lock:update-settings',
+  LOCK_LOCK_NOW: 'lock:lock-now',
+  LOCK_UNLOCK: 'lock:unlock',
+  LOCK_REPORT_ACTIVITY: 'lock:report-activity',
+  LOCK_STATE_CHANGED: 'lock:state-changed'
 } as const
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS]

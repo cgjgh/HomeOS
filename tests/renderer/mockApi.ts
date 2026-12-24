@@ -9,6 +9,10 @@ import {
   type ServicesConfig,
   type ServicesValidationResult
 } from '@shared/servicesSchemas'
+import type {
+  LockScreenPublicState,
+  UpdateLockSettingsInput
+} from '@shared/lockSchemas'
 import {
   normalizeHostKey,
   type TrustedHostEntry,
@@ -65,6 +69,16 @@ export function createMockHomeOsApi(
   let currentServices: ServicesConfig = structuredClone(initialServices)
   let trustedHosts: TrustedHostEntry[] = structuredClone(initialTrustedHosts)
   let fullscreen = false
+  let mockPassword: string | null = null
+  let lockState: LockScreenPublicState = {
+    isEnabled: false,
+    hasPassword: false,
+    isLocked: false,
+    timeoutMs: 300_000,
+    lockOnSuspend: true,
+    failedAttempts: 0,
+    lockoutUntil: null
+  }
 
   const viewStates = new Map<string, ViewState>()
   let poolStatus: ViewPoolStatus = {
@@ -231,6 +245,67 @@ export function createMockHomeOsApi(
     sendKeyToView: vi.fn(async () => ({ ok: true as const, data: true })),
     onViewInputFocus: vi.fn(() => () => undefined),
     onViewInputBlur: vi.fn(() => () => undefined),
+    getLockState: vi.fn(async () => ({ ok: true as const, data: { ...lockState } })),
+    updateLockSettings: vi.fn(async (input: UpdateLockSettingsInput) => {
+      if (mockPassword && (input.newPassword || (lockState.isEnabled && input.isEnabled === false))) {
+        if (input.currentPassword !== mockPassword) {
+          return {
+            ok: false as const,
+            error: { code: 'AUTH_ERROR', message: 'Current password is incorrect.' }
+          }
+        }
+      }
+      if (input.newPassword) {
+        mockPassword = input.newPassword
+      }
+      if (input.isEnabled && !mockPassword) {
+        return {
+          ok: false as const,
+          error: {
+            code: 'VALIDATION_ERROR',
+            message: 'A password is required to enable the lock screen.'
+          }
+        }
+      }
+      lockState = {
+        ...lockState,
+        isEnabled: input.isEnabled ?? lockState.isEnabled,
+        timeoutMs: input.timeoutMs ?? lockState.timeoutMs,
+        lockOnSuspend: input.lockOnSuspend ?? lockState.lockOnSuspend,
+        hasPassword: Boolean(mockPassword)
+      }
+      return { ok: true as const, data: { ...lockState } }
+    }),
+    lockNow: vi.fn(async () => {
+      if (!mockPassword) {
+        return {
+          ok: false as const,
+          error: {
+            code: 'VALIDATION_ERROR',
+            message: 'Set a lock screen password before locking.'
+          }
+        }
+      }
+      lockState = { ...lockState, isLocked: true }
+      return { ok: true as const, data: { ...lockState } }
+    }),
+    unlock: vi.fn(async (password: string) => {
+      if (password === mockPassword) {
+        lockState = { ...lockState, isLocked: false, failedAttempts: 0, lockoutUntil: null }
+        return { ok: true as const, data: { unlocked: true, state: { ...lockState } } }
+      }
+      lockState = { ...lockState, failedAttempts: lockState.failedAttempts + 1 }
+      return {
+        ok: true as const,
+        data: {
+          unlocked: false,
+          state: { ...lockState },
+          error: 'Incorrect password. Please try again.'
+        }
+      }
+    }),
+    reportUserActivity: vi.fn(),
+    onLockStateChanged: vi.fn(() => () => undefined),
     reload: vi.fn(async () => ({ ok: true as const, data: undefined })),
     forceReload: vi.fn(async () => ({ ok: true as const, data: undefined })),
     relaunch: vi.fn(async () => ({ ok: true as const, data: undefined })),

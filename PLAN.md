@@ -44,7 +44,7 @@ Greenfield rebuild targeting **Raspberry Pi 4/5 (Linux ARM64)** and **Windows (x
 - Dynamic `WebContentsView` bounds adjustment when keyboard opens.
 - Extensive unit, component, and Playwright E2E tests typing into both shell inputs and cross-origin embedded HTTP pages.
 
-### Phase 5 — Secure Lock Screen & Activity/Power Monitoring
+### Phase 5 — Secure Lock Screen & Activity/Power Monitoring *(Done)*
 - Main-process salted `crypto.scrypt` password/PIN hashing & constant-time verification (hashes never exposed to renderer; plaintext never written to disk).
 - Idle timer (`powerMonitor.getSystemIdleTime()` + activity events + `powerMonitor.on('suspend')`).
 - Lock Screen overlay integrated with Virtual Keyboard and failed-attempt backoff.

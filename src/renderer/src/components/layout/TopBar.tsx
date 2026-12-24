@@ -5,6 +5,7 @@ import { findServiceById } from '@/lib/servicesFilter'
 import { resolveTheme, useAppStore } from '@/stores/useAppStore'
 import { useServicesStore } from '@/stores/useServicesStore'
 import { useKeyboardStore } from '@/stores/useKeyboardStore'
+import { useLockStore } from '@/stores/useLockStore'
 
 export function TopBar(): React.JSX.Element {
   const { time, date } = useClock()
@@ -23,6 +24,8 @@ export function TopBar(): React.JSX.Element {
   const selectService = useServicesStore((s) => s.selectService)
   const keyboardVisible = useKeyboardStore((s) => s.visible)
   const toggleKeyboard = useKeyboardStore((s) => s.toggleManual)
+  const hasLockPassword = useLockStore((s) => s.hasPassword)
+  const lockNow = useLockStore((s) => s.lockNow)
 
   const activeService = activeServiceId ? findServiceById(config, activeServiceId)?.service : null
   const effectiveTheme = resolveTheme(settings.theme)
@@ -174,6 +177,17 @@ export function TopBar(): React.JSX.Element {
             className="h-5 w-5"
           />
         </button>
+
+        {hasLockPassword && (
+          <button
+            type="button"
+            onClick={() => void lockNow()}
+            aria-label="Lock screen"
+            className="touch-target flex cursor-pointer items-center justify-center rounded-lg hover:bg-[var(--bg-hover)]"
+          >
+            <Icon icon="lucide:lock" className="h-5 w-5" />
+          </button>
+        )}
 
         <button
           type="button"

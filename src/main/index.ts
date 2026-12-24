@@ -1,10 +1,11 @@
 import { join } from 'node:path'
-import { app, BrowserWindow, ipcMain } from 'electron'
+import { app, BrowserWindow, ipcMain, powerMonitor } from 'electron'
 import { IPC_CHANNELS } from '@shared/channels'
 import { VIEW_INPUT_CHANNELS } from '@shared/viewInputChannels'
 import { AppSettingsSchema, DEFAULT_APP_SETTINGS, type AppSettings } from '@shared/schemas'
 import { ConfigStore } from './config/configStore'
 import { registerIpcHandlers } from './ipc/registerHandlers'
+import { createLockScreenController } from './security/lockScreenController'
 import { createTlsTrustStore } from './security/tlsTrustStore'
 import { createServicesStore } from './services/servicesStore'
 import { createElectronViewFactory, ViewManager } from './views/viewManager'
@@ -43,6 +44,18 @@ if (!bootSettings.enableGpuAcceleration) {
 
 let mainWindow: BrowserWindow | null = null
 const effects = new WindowEffectsController()
+
+const lockScreenController = createLockScreenController(app.getPath('userData'), {
+  getSystemIdleTimeSeconds: () => powerMonitor.getSystemIdleTime(),
+  useSystemIdleTime: !isTestMode,
+  shouldBackup: () => currentSettings.backupOnSave,
+  onStateChanged: (state) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send(IPC_CHANNELS.LOCK_STATE_CHANGED, state)
+    }
+  }
+})
+lockScreenController.load()
 
 const viewManager = new ViewManager({
   maxWarmViews: bootSettings.maxWarmViews,
@@ -100,12 +113,21 @@ if (!gotSingleInstanceLock) {
       mainWindow.webContents.send(IPC_CHANNELS.KEYBOARD_VIEW_BLUR, { serviceId })
     })
 
+    ipcMain.on(IPC_CHANNELS.LOCK_REPORT_ACTIVITY, () => {
+      lockScreenController.reportActivity()
+    })
+
+    powerMonitor.on('suspend', () => {
+      lockScreenController.handleSystemSuspend()
+    })
+
     registerIpcHandlers({
       app,
       ipcMain,
       settingsStore,
       servicesStore,
       tlsTrustStore,
+      lockScreenController,
       viewManager,
       effects,
       getMainWindow: () => mainWindow,
@@ -129,6 +151,7 @@ if (!gotSingleInstanceLock) {
 
     mainWindow.on('closed', () => {
       viewManager.destroyAll()
+      lockScreenController.dispose()
       mainWindow = null
     })
 
