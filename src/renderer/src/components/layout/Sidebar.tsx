@@ -147,6 +147,21 @@ export function Sidebar(): React.JSX.Element {
 
         <button
           type="button"
+          onClick={() => openDialog('network-settings')}
+          aria-label="Network Settings"
+          title="Network Settings"
+          className={cn(
+            'touch-target flex cursor-pointer items-center gap-3 rounded-xl px-3 text-sm font-medium transition-colors hover:bg-[var(--bg-hover)]',
+            collapsed && 'justify-center px-0',
+            activeDialog === 'network-settings' && 'bg-[var(--bg-hover)]'
+          )}
+        >
+          <Icon icon="lucide:network" className="h-5 w-5 shrink-0" />
+          {!collapsed && <span className="truncate">Network</span>}
+        </button>
+
+        <button
+          type="button"
           onClick={() => openDialog('app-settings')}
           aria-label="App Settings"
           title="App Settings"
@@ -158,6 +173,21 @@ export function Sidebar(): React.JSX.Element {
         >
           <Icon icon="lucide:settings" className="h-5 w-5 shrink-0" />
           {!collapsed && <span className="truncate">App Settings</span>}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => openDialog('power-controls')}
+          aria-label="Power Controls"
+          title="Power Controls"
+          className={cn(
+            'touch-target flex cursor-pointer items-center gap-3 rounded-xl px-3 text-sm font-medium text-red-400 transition-colors hover:bg-red-500/10',
+            collapsed && 'justify-center px-0',
+            activeDialog === 'power-controls' && 'bg-red-500/15'
+          )}
+        >
+          <Icon icon="lucide:power" className="h-5 w-5 shrink-0" />
+          {!collapsed && <span className="truncate">Power</span>}
         </button>
 
         {!collapsed && appInfo && (

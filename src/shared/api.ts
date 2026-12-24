@@ -27,6 +27,15 @@ import type {
   UnlockResult,
   UpdateLockSettingsInput
 } from './lockSchemas'
+import type {
+  ApplyIpConfigInput,
+  ConnectWifiInput,
+  NetworkInterfaceInfo,
+  PowerAction,
+  PowerActionResult,
+  SystemStats,
+  WifiNetworkInfo
+} from './systemSchemas'
 
 export interface HomeOsApi {
   getAppInfo: () => Promise<IpcResult<AppInfo>>
@@ -58,6 +67,13 @@ export interface HomeOsApi {
   unlock: (password: string) => Promise<IpcResult<UnlockResult>>
   reportUserActivity: () => void
   onLockStateChanged: (callback: (state: LockScreenPublicState) => void) => () => void
+  getSystemStats: () => Promise<IpcResult<SystemStats>>
+  listNetworkInterfaces: () => Promise<IpcResult<NetworkInterfaceInfo[]>>
+  scanWifi: (iface?: string) => Promise<IpcResult<WifiNetworkInfo[]>>
+  connectWifi: (input: ConnectWifiInput) => Promise<IpcResult<void>>
+  disconnectWifi: (iface: string) => Promise<IpcResult<void>>
+  applyIpConfig: (input: ApplyIpConfigInput) => Promise<IpcResult<void>>
+  powerAction: (action: PowerAction) => Promise<IpcResult<PowerActionResult>>
   reload: () => Promise<IpcResult<void>>
   forceReload: () => Promise<IpcResult<void>>
   relaunch: () => Promise<IpcResult<void>>

@@ -46,10 +46,26 @@ import {
   type UnlockResult,
   type UpdateLockSettingsInput
 } from '@shared/lockSchemas'
+import {
+  ApplyIpConfigInputSchema,
+  ConnectWifiInputSchema,
+  DisconnectWifiInputSchema,
+  PowerActionInputSchema,
+  ScanWifiInputSchema,
+  type ApplyIpConfigInput,
+  type ConnectWifiInput,
+  type NetworkInterfaceInfo,
+  type PowerActionInput,
+  type PowerActionResult,
+  type ScanWifiInput,
+  type SystemStats,
+  type WifiNetworkInfo
+} from '@shared/systemSchemas'
 import type { ConfigStore } from '../config/configStore'
 import type { LockScreenController } from '../security/lockScreenController'
 import type { TlsTrustStore } from '../security/tlsTrustStore'
 import { serializeServicesYaml, validateServicesYaml } from '../services/servicesValidator'
+import type { SystemAdapter } from '../system/types'
 import type { ViewManager } from '../views/viewManager'
 import type { WindowEffectsController } from '../window/windowEffects'
 import { computeRestartRequirements, IpcAppError, registerIpcHandler } from './ipcRouter'
@@ -61,6 +77,7 @@ export interface RegisterHandlersDeps {
   servicesStore: ConfigStore<ServicesConfig>
   tlsTrustStore: TlsTrustStore
   lockScreenController: LockScreenController
+  systemAdapter: SystemAdapter
   viewManager: ViewManager
   effects: WindowEffectsController
   getMainWindow: () => BrowserWindow | null
@@ -78,6 +95,7 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
     servicesStore,
     tlsTrustStore,
     lockScreenController,
+    systemAdapter,
     viewManager,
     effects,
     getMainWindow,
@@ -333,6 +351,56 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
     IPC_CHANNELS.LOCK_UNLOCK,
     UnlockInputSchema,
     (input) => lockScreenController.unlock(input.password)
+  )
+
+  // --- Cross-Platform System Stats, Network & Power ---
+  registerIpcHandler<void, SystemStats>(
+    ipcMain,
+    IPC_CHANNELS.SYSTEM_GET_STATS,
+    null,
+    () => systemAdapter.getStats()
+  )
+
+  registerIpcHandler<PowerActionInput, PowerActionResult>(
+    ipcMain,
+    IPC_CHANNELS.SYSTEM_POWER_ACTION,
+    PowerActionInputSchema,
+    (input) => systemAdapter.powerAction(input.action)
+  )
+
+  registerIpcHandler<void, NetworkInterfaceInfo[]>(
+    ipcMain,
+    IPC_CHANNELS.NETWORK_LIST_INTERFACES,
+    null,
+    () => systemAdapter.listInterfaces()
+  )
+
+  registerIpcHandler<ScanWifiInput, WifiNetworkInfo[]>(
+    ipcMain,
+    IPC_CHANNELS.NETWORK_SCAN_WIFI,
+    ScanWifiInputSchema,
+    (input) => systemAdapter.scanWifi(input?.iface)
+  )
+
+  registerIpcHandler<ConnectWifiInput, void>(
+    ipcMain,
+    IPC_CHANNELS.NETWORK_CONNECT_WIFI,
+    ConnectWifiInputSchema,
+    (input) => systemAdapter.connectWifi(input)
+  )
+
+  registerIpcHandler<{ iface: string }, void>(
+    ipcMain,
+    IPC_CHANNELS.NETWORK_DISCONNECT_WIFI,
+    DisconnectWifiInputSchema,
+    (input) => systemAdapter.disconnectWifi(input.iface)
+  )
+
+  registerIpcHandler<ApplyIpConfigInput, void>(
+    ipcMain,
+    IPC_CHANNELS.NETWORK_APPLY_IP_CONFIG,
+    ApplyIpConfigInputSchema,
+    (input) => systemAdapter.applyIpConfig(input)
   )
 
   // --- App Lifecycle ---

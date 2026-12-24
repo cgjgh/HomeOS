@@ -14,6 +14,8 @@ import { ServiceStage } from '@/components/dashboard/ServiceStage'
 import { AppSettingsDialog } from '@/components/settings/AppSettingsDialog'
 import { ServiceManagerDialog } from '@/components/settings/ServiceManagerDialog'
 import { KeyboardSettingsDialog } from '@/components/settings/KeyboardSettingsDialog'
+import { NetworkSettingsDialog } from '@/components/settings/NetworkSettingsDialog'
+import { PowerControlsDialog } from '@/components/settings/PowerControlsDialog'
 import { VirtualKeyboard } from '@/components/keyboard/VirtualKeyboard'
 import { LockScreenOverlay } from '@/components/lock/LockScreenOverlay'
 
@@ -162,6 +164,8 @@ export function ShellLayout(): React.JSX.Element {
       <AppSettingsDialog />
       <ServiceManagerDialog />
       <KeyboardSettingsDialog />
+      <NetworkSettingsDialog />
+      <PowerControlsDialog />
 
       {isLocked && <LockScreenOverlay />}
     </div>

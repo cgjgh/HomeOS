@@ -50,7 +50,7 @@ Greenfield rebuild targeting **Raspberry Pi 4/5 (Linux ARM64)** and **Windows (x
 - Lock Screen overlay integrated with Virtual Keyboard and failed-attempt backoff.
 - Extensive unit, component, and Playwright E2E lock/unlock tests.
 
-### Phase 6 — Cross-Platform System Adapter (Stats, Wi-Fi/Network, Power)
+### Phase 6 — Cross-Platform System Adapter (Stats, Wi-Fi/Network, Power) *(Done)*
 - Clean `SystemAdapter` interface with `LinuxAdapter` (Pi 4/5: D-Bus NetworkManager & `systemd-logind`, `/proc` + `systeminformation`, `iw` fallback) and `WindowsAdapter` (safe `execFile` PowerShell/CIM & `netsh`).
 - Live System Stats bar/widget (CPU, RAM, temp, disk, uptime, active network/signal) with pause-when-locked optimization.
 - Network Settings dialog (interfaces, Wi-Fi scan/connect/disconnect, hidden SSID, DHCP vs static IPv4 with Zod validation).

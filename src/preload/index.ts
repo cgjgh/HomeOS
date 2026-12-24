@@ -12,6 +12,11 @@ import type {
 } from '@shared/viewsSchemas'
 import type { ViewBlurEvent, ViewFocusEvent } from '@shared/keyboardSchemas'
 import type { LockScreenPublicState, UpdateLockSettingsInput } from '@shared/lockSchemas'
+import type {
+  ApplyIpConfigInput,
+  ConnectWifiInput,
+  PowerAction
+} from '@shared/systemSchemas'
 
 const homeOsApi: HomeOsApi = {
   getAppInfo: () => ipcRenderer.invoke(IPC_CHANNELS.APP_GET_INFO),
@@ -84,6 +89,13 @@ const homeOsApi: HomeOsApi = {
       ipcRenderer.removeListener(IPC_CHANNELS.LOCK_STATE_CHANGED, listener)
     }
   },
+  getSystemStats: () => ipcRenderer.invoke(IPC_CHANNELS.SYSTEM_GET_STATS),
+  listNetworkInterfaces: () => ipcRenderer.invoke(IPC_CHANNELS.NETWORK_LIST_INTERFACES),
+  scanWifi: (iface?: string) => ipcRenderer.invoke(IPC_CHANNELS.NETWORK_SCAN_WIFI, iface ? { iface } : undefined),
+  connectWifi: (input: ConnectWifiInput) => ipcRenderer.invoke(IPC_CHANNELS.NETWORK_CONNECT_WIFI, input),
+  disconnectWifi: (iface: string) => ipcRenderer.invoke(IPC_CHANNELS.NETWORK_DISCONNECT_WIFI, { iface }),
+  applyIpConfig: (input: ApplyIpConfigInput) => ipcRenderer.invoke(IPC_CHANNELS.NETWORK_APPLY_IP_CONFIG, input),
+  powerAction: (action: PowerAction) => ipcRenderer.invoke(IPC_CHANNELS.SYSTEM_POWER_ACTION, { action }),
   reload: () => ipcRenderer.invoke(IPC_CHANNELS.APP_RELOAD),
   forceReload: () => ipcRenderer.invoke(IPC_CHANNELS.APP_FORCE_RELOAD),
   relaunch: () => ipcRenderer.invoke(IPC_CHANNELS.APP_RELAUNCH),

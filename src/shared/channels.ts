@@ -36,7 +36,14 @@ export const IPC_CHANNELS = {
   LOCK_LOCK_NOW: 'lock:lock-now',
   LOCK_UNLOCK: 'lock:unlock',
   LOCK_REPORT_ACTIVITY: 'lock:report-activity',
-  LOCK_STATE_CHANGED: 'lock:state-changed'
+  LOCK_STATE_CHANGED: 'lock:state-changed',
+  SYSTEM_GET_STATS: 'system:get-stats',
+  SYSTEM_POWER_ACTION: 'system:power-action',
+  NETWORK_LIST_INTERFACES: 'network:list-interfaces',
+  NETWORK_SCAN_WIFI: 'network:scan-wifi',
+  NETWORK_CONNECT_WIFI: 'network:connect-wifi',
+  NETWORK_DISCONNECT_WIFI: 'network:disconnect-wifi',
+  NETWORK_APPLY_IP_CONFIG: 'network:apply-ip-config'
 } as const
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS]

@@ -8,6 +8,7 @@ import { registerIpcHandlers } from './ipc/registerHandlers'
 import { createLockScreenController } from './security/lockScreenController'
 import { createTlsTrustStore } from './security/tlsTrustStore'
 import { createServicesStore } from './services/servicesStore'
+import { createSystemAdapter } from './system/createSystemAdapter'
 import { createElectronViewFactory, ViewManager } from './views/viewManager'
 import { createMainWindow } from './window/createMainWindow'
 import { WindowEffectsController } from './window/windowEffects'
@@ -44,6 +45,7 @@ if (!bootSettings.enableGpuAcceleration) {
 
 let mainWindow: BrowserWindow | null = null
 const effects = new WindowEffectsController()
+const systemAdapter = createSystemAdapter({ dryRunPower: isTestMode })
 
 const lockScreenController = createLockScreenController(app.getPath('userData'), {
   getSystemIdleTimeSeconds: () => powerMonitor.getSystemIdleTime(),
@@ -128,6 +130,7 @@ if (!gotSingleInstanceLock) {
       servicesStore,
       tlsTrustStore,
       lockScreenController,
+      systemAdapter,
       viewManager,
       effects,
       getMainWindow: () => mainWindow,

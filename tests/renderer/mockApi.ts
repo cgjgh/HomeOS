@@ -13,6 +13,7 @@ import type {
   LockScreenPublicState,
   UpdateLockSettingsInput
 } from '@shared/lockSchemas'
+import type { NetworkInterfaceInfo, SystemStats, WifiNetworkInfo } from '@shared/systemSchemas'
 import {
   normalizeHostKey,
   type TrustedHostEntry,
@@ -58,6 +59,57 @@ function validateYamlMock(rawYaml: string): ServicesValidationResult {
     return { valid: false, error: String(err) }
   }
 }
+
+export const MOCK_SYSTEM_STATS: SystemStats = {
+  cpu: { usagePercent: 24, loadAvg1m: 0.42, temperatureC: 51.5 },
+  memory: {
+    totalBytes: 8 * 1024 ** 3,
+    usedBytes: 3 * 1024 ** 3,
+    freeBytes: 5 * 1024 ** 3,
+    usagePercent: 38
+  },
+  storage: {
+    mount: '/',
+    sizeBytes: 64 * 1024 ** 3,
+    usedBytes: 20 * 1024 ** 3,
+    freeBytes: 44 * 1024 ** 3,
+    usagePercent: 31
+  },
+  network: {
+    iface: 'wlan0',
+    ip4: '10.0.10.50',
+    ssid: 'ShopWiFi',
+    signalPercent: 82,
+    rxBytesPerSec: 12000,
+    txBytesPerSec: 4000
+  },
+  uptimeSeconds: 90060,
+  timestamp: Date.now()
+}
+
+export const MOCK_INTERFACES: NetworkInterfaceInfo[] = [
+  {
+    name: 'wlan0',
+    type: 'wifi',
+    mac: 'aa:bb:cc:dd:ee:01',
+    status: 'connected',
+    isDefault: true,
+    connectedSsid: 'ShopWiFi',
+    signalPercent: 82,
+    ipConfig: {
+      mode: 'dhcp',
+      ipAddress: '10.0.10.50',
+      subnetMask: '255.255.255.0',
+      gateway: '10.0.10.1',
+      dns: '1.1.1.1'
+    }
+  }
+]
+
+export const MOCK_WIFI_NETWORKS: WifiNetworkInfo[] = [
+  { ssid: 'ShopWiFi', bssid: '11:22:33:44:55:66', security: 'WPA2', channel: 6, signalPercent: 82 },
+  { ssid: 'LabNet', bssid: '77:88:99:aa:bb:cc', security: 'WPA2', channel: 36, signalPercent: 64 }
+]
 
 export function createMockHomeOsApi(
   initialSettings: Partial<AppSettings> = {},
@@ -306,6 +358,16 @@ export function createMockHomeOsApi(
     }),
     reportUserActivity: vi.fn(),
     onLockStateChanged: vi.fn(() => () => undefined),
+    getSystemStats: vi.fn(async () => ({ ok: true as const, data: MOCK_SYSTEM_STATS })),
+    listNetworkInterfaces: vi.fn(async () => ({ ok: true as const, data: structuredClone(MOCK_INTERFACES) })),
+    scanWifi: vi.fn(async () => ({ ok: true as const, data: structuredClone(MOCK_WIFI_NETWORKS) })),
+    connectWifi: vi.fn(async () => ({ ok: true as const, data: undefined })),
+    disconnectWifi: vi.fn(async () => ({ ok: true as const, data: undefined })),
+    applyIpConfig: vi.fn(async () => ({ ok: true as const, data: undefined })),
+    powerAction: vi.fn(async (action) => ({
+      ok: true as const,
+      data: { action, dryRun: true, message: `Simulated ${action} (dry-run test mode).` }
+    })),
     reload: vi.fn(async () => ({ ok: true as const, data: undefined })),
     forceReload: vi.fn(async () => ({ ok: true as const, data: undefined })),
     relaunch: vi.fn(async () => ({ ok: true as const, data: undefined })),
