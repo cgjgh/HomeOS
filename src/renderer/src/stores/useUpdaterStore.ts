@@ -4,7 +4,8 @@ import { getHomeOsApi } from '@/lib/homeosClient'
 
 const INITIAL_STATE: UpdaterState = {
   status: 'idle',
-  currentVersion: '0.1.0'
+  currentVersion: '0.1.0',
+  canAutoInstall: false
 }
 
 export interface UpdaterStoreState extends UpdaterState {

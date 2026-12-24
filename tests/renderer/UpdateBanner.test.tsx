@@ -13,6 +13,7 @@ describe('UpdateBanner & AppSettings updates section', () => {
     useUpdaterStore.setState({
       status: 'idle',
       currentVersion: '0.1.0',
+      canAutoInstall: true,
       availableVersion: undefined,
       downloadPercent: undefined,
       error: undefined,
@@ -35,6 +36,7 @@ describe('UpdateBanner & AppSettings updates section', () => {
       useUpdaterStore.getState().applyStateEvent({
         status: 'available',
         currentVersion: '0.1.0',
+        canAutoInstall: true,
         availableVersion: '0.2.0'
       })
     })
@@ -46,6 +48,7 @@ describe('UpdateBanner & AppSettings updates section', () => {
       useUpdaterStore.getState().applyStateEvent({
         status: 'downloading',
         currentVersion: '0.1.0',
+        canAutoInstall: true,
         availableVersion: '0.2.0',
         downloadPercent: 55
       })
@@ -56,6 +59,7 @@ describe('UpdateBanner & AppSettings updates section', () => {
       useUpdaterStore.getState().applyStateEvent({
         status: 'downloaded',
         currentVersion: '0.1.0',
+        canAutoInstall: true,
         availableVersion: '0.2.0',
         downloadPercent: 100
       })

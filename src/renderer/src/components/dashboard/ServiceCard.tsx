@@ -1,16 +1,24 @@
 import { Icon } from '@iconify/react'
-import type { Service } from '@shared/servicesSchemas'
+import type { Service, ServiceHealthEntry } from '@shared/servicesSchemas'
 import { cn } from '@/lib/cn'
 import { formatServiceHost } from '@/lib/servicesFilter'
 
 interface ServiceCardProps {
   service: Service
+  health?: ServiceHealthEntry
   onOpen: (serviceId: string) => void
   onTogglePin: (serviceId: string) => void
 }
 
-export function ServiceCard({ service, onOpen, onTogglePin }: ServiceCardProps): React.JSX.Element {
+export function ServiceCard({ service, health, onOpen, onTogglePin }: ServiceCardProps): React.JSX.Element {
   const host = formatServiceHost(service.url)
+  const healthLabel = health
+    ? health.status === 'online'
+      ? `Online${health.latencyMs !== undefined ? ` · ${health.latencyMs}ms` : ''}`
+      : health.status === 'offline'
+        ? 'Offline'
+        : 'Unknown'
+    : ''
 
   return (
     <div
@@ -44,7 +52,25 @@ export function ServiceCard({ service, onOpen, onTogglePin }: ServiceCardProps):
             <Icon icon={service.icon} className="h-6 w-6" />
           </div>
           <div className="min-w-0">
-            <h3 className="truncate text-sm font-semibold">{service.name}</h3>
+            <div className="flex items-center gap-1.5">
+              <h3 className="truncate text-sm font-semibold">{service.name}</h3>
+              {health && (
+                <span
+                  data-testid="service-health-dot"
+                  data-status={health.status}
+                  title={healthLabel}
+                  aria-label={`${service.name} status: ${healthLabel}`}
+                  className={cn(
+                    'h-2 w-2 shrink-0 rounded-full',
+                    health.status === 'online'
+                      ? 'bg-emerald-400'
+                      : health.status === 'offline'
+                        ? 'bg-red-400'
+                        : 'bg-zinc-500'
+                  )}
+                />
+              )}
+            </div>
             <p className="truncate text-xs" style={{ color: 'var(--text-muted)' }}>
               {host}
             </p>

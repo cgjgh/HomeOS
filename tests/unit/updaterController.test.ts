@@ -34,7 +34,11 @@ describe('UpdaterController', () => {
       isPackaged: false
     })
 
-    expect(controller.getState()).toEqual({ status: 'unsupported', currentVersion: '0.1.0' })
+    expect(controller.getState()).toMatchObject({
+      status: 'unsupported',
+      currentVersion: '0.1.0',
+      canAutoInstall: false
+    })
     const checked = await controller.checkForUpdates()
     expect(checked.status).toBe('unsupported')
     controller.installUpdate()
@@ -74,8 +78,49 @@ describe('UpdaterController', () => {
     expect(controller.getState().status).toBe('downloaded')
 
     controller.installUpdate()
-    expect(backend.quitAndInstall).toHaveBeenCalledTimes(1)
+    expect(backend.quitAndInstall).toHaveBeenCalledWith(false, true)
     expect(events.length).toBeGreaterThanOrEqual(4)
+  })
+
+  it('disables auto-install on Linux .deb, enables on AppImage, attaches token header, and runs periodic checks', async () => {
+    vi.useFakeTimers()
+    try {
+      const debBackend = createFakeUpdaterBackend()
+      const debController = new UpdaterController({
+        currentVersion: '0.1.0',
+        isPackaged: true,
+        platform: 'linux',
+        isAppImage: false,
+        allowPrerelease: true,
+        updateToken: 'secret-token',
+        backend: debBackend
+      })
+      expect(debController.getState().canAutoInstall).toBe(false)
+      expect(debBackend.allowPrerelease).toBe(true)
+      expect(debBackend.requestHeaders?.Authorization).toBe('token secret-token')
+
+      debController.setAllowPrerelease(false)
+      expect(debBackend.allowPrerelease).toBe(false)
+
+      const appImageBackend = createFakeUpdaterBackend()
+      const appImageController = new UpdaterController({
+        currentVersion: '0.1.0',
+        isPackaged: true,
+        platform: 'linux',
+        isAppImage: true,
+        backend: appImageBackend
+      })
+      expect(appImageController.getState().canAutoInstall).toBe(true)
+
+      appImageController.startPeriodicChecks(60_000, 10_000)
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(appImageBackend.checkForUpdates).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(appImageBackend.checkForUpdates).toHaveBeenCalledTimes(2)
+      appImageController.dispose()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('handles not-available and error events gracefully', async () => {

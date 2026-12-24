@@ -61,11 +61,16 @@ const systemAdapter = createSystemAdapter({ dryRunPower: isTestMode })
 const updaterController = new UpdaterController({
   currentVersion: app.getVersion(),
   isPackaged: app.isPackaged,
+  allowPrerelease: bootSettings.allowPrereleaseUpdates,
+  updateToken: process.env.HOMEOS_UPDATE_TOKEN || process.env.GH_TOKEN,
   backend: app.isPackaged ? createElectronUpdaterBackend() : undefined,
   onStateChanged: (state) => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send(IPC_CHANNELS.UPDATER_STATE_CHANGED, state)
     }
+  },
+  onLog: (level, message) => {
+    logger[level](message)
   }
 })
 
@@ -181,9 +186,14 @@ if (!gotSingleInstanceLock) {
       getCurrentSettings: () => currentSettings
     })
 
+    if (app.isPackaged && !isTestMode && bootSettings.autoCheckUpdates) {
+      updaterController.startPeriodicChecks()
+    }
+
     mainWindow.on('closed', () => {
       viewManager.destroyAll()
       lockScreenController.dispose()
+      updaterController.dispose()
       mainWindow = null
     })
 

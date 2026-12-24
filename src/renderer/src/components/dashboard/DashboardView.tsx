@@ -1,25 +1,40 @@
+import { useEffect } from 'react'
 import { Icon } from '@iconify/react'
 import { filterServiceGroups } from '@/lib/servicesFilter'
 import { useAppStore } from '@/stores/useAppStore'
+import { useLockStore } from '@/stores/useLockStore'
 import { useServicesStore } from '@/stores/useServicesStore'
 import { ServiceCard } from './ServiceCard'
 import { SystemStatsStrip } from '@/components/system/SystemStatsStrip'
 
 export function DashboardView(): React.JSX.Element {
   const appInfo = useAppStore((s) => s.appInfo)
+  const enableHealthChecks = useAppStore((s) => s.settings.enableHealthChecks)
   const searchQuery = useAppStore((s) => s.searchQuery)
   const setSearchQuery = useAppStore((s) => s.setSearchQuery)
-  const openDialog = useAppStore((s) => s.openDialog)
+  const requestProtectedDialog = useAppStore((s) => s.requestProtectedDialog)
   const settingsRecovered = useAppStore((s) => s.recoveredFromCorruption)
   const settingsRecoveryMessage = useAppStore((s) => s.recoveryMessage)
+  const isLocked = useLockStore((s) => s.isLocked)
 
   const config = useServicesStore((s) => s.config)
   const stats = useServicesStore((s) => s.stats)
   const loading = useServicesStore((s) => s.loading)
+  const healthMap = useServicesStore((s) => s.healthMap)
+  const checkHealth = useServicesStore((s) => s.checkHealth)
   const servicesRecovered = useServicesStore((s) => s.recoveredFromCorruption)
   const servicesRecoveryMessage = useServicesStore((s) => s.recoveryMessage)
   const selectService = useServicesStore((s) => s.selectService)
   const togglePin = useServicesStore((s) => s.togglePin)
+
+  useEffect(() => {
+    if (!enableHealthChecks || isLocked || config.groups.length === 0) return
+    void checkHealth()
+    const timer = window.setInterval(() => {
+      void checkHealth()
+    }, 30_000)
+    return () => window.clearInterval(timer)
+  }, [enableHealthChecks, isLocked, config.groups.length, checkHealth])
 
   const filteredGroups = filterServiceGroups(config, searchQuery)
   const hasQuery = searchQuery.trim().length > 0
@@ -39,7 +54,7 @@ export function DashboardView(): React.JSX.Element {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => openDialog('service-manager')}
+            onClick={() => requestProtectedDialog('service-manager')}
             className="touch-target flex cursor-pointer items-center gap-2 rounded-xl px-4 text-sm font-medium text-white transition-colors"
             style={{ backgroundColor: 'var(--accent)' }}
           >
@@ -145,7 +160,7 @@ export function DashboardView(): React.JSX.Element {
           ) : (
             <button
               type="button"
-              onClick={() => openDialog('service-manager')}
+              onClick={() => requestProtectedDialog('service-manager')}
               className="touch-target cursor-pointer rounded-xl px-4 text-sm font-medium text-white"
               style={{ backgroundColor: 'var(--accent)' }}
             >
@@ -176,6 +191,7 @@ export function DashboardView(): React.JSX.Element {
                   <ServiceCard
                     key={service.id}
                     service={service}
+                    health={enableHealthChecks ? healthMap[service.id] : undefined}
                     onOpen={(serviceId) => selectService(serviceId)}
                     onTogglePin={(serviceId) => void togglePin(group.id, serviceId)}
                   />

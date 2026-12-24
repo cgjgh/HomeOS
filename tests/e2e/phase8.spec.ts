@@ -1,4 +1,5 @@
 import * as fs from 'node:fs'
+import * as http from 'node:http'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication } from '@playwright/test'
@@ -163,6 +164,44 @@ test.describe('HomeOS Phase 8 E2E (Parity & Kiosk Hardening)', () => {
       await expect(panel).toContainText('homeos.log')
     } finally {
       await app.close()
+      removeDirSafe(userDataDir)
+    }
+  })
+
+  test('opens Hardware Controls from TopBar and probes live local service health dot', async () => {
+    const server = http.createServer((_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'text/plain' })
+      res.end('ok')
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()))
+    const addr = server.address()
+    const port = typeof addr === 'object' && addr ? addr.port : 0
+
+    const userDataDir = createTempDir()
+    fs.mkdirSync(path.join(userDataDir, 'config'), { recursive: true })
+    fs.writeFileSync(
+      path.join(userDataDir, 'config', 'services.yaml'),
+      `groups:\n  - id: lab\n    name: Lab\n    icon: mdi:server\n    services:\n      - id: local-ok\n        name: Local OK\n        url: http://127.0.0.1:${port}/\n        icon: mdi:check\n        description: Health test\n        pinned: false\n`,
+      'utf8'
+    )
+
+    const app = await launchHomeOs(userDataDir)
+    try {
+      const page = await app.firstWindow()
+      const card = page.getByTestId('service-card')
+      await expect(card).toHaveCount(1)
+      await expect(card.getByTestId('service-health-dot')).toHaveAttribute('data-status', 'online', {
+        timeout: 5000
+      })
+
+      await page.getByRole('button', { name: 'Hardware controls' }).click()
+      const dialog = page.getByTestId('hardware-controls-dialog')
+      await expect(dialog).toBeVisible()
+      await dialog.getByRole('button', { name: 'Blank Screen Now' }).click()
+      await expect(dialog.getByTestId('hardware-status')).toContainText('Simulated screen blank')
+    } finally {
+      await app.close()
+      await new Promise<void>((resolve) => server.close(() => resolve()))
       removeDirSafe(userDataDir)
     }
   })

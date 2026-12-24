@@ -13,6 +13,7 @@ import {
   ServicesImportFileInputSchema,
   ServicesSaveInputSchema,
   ServicesValidateYamlInputSchema,
+  type ServiceHealthMap,
   type ServicesConfig,
   type ServicesImportFileInput,
   type ServicesImportFileResult,
@@ -58,12 +59,20 @@ import {
   DisconnectWifiInputSchema,
   PowerActionInputSchema,
   ScanWifiInputSchema,
+  SetBrightnessInputSchema,
+  SetMutedInputSchema,
+  SetVolumeInputSchema,
   type ApplyIpConfigInput,
+  type BlankScreenResult,
   type ConnectWifiInput,
+  type HardwareControlsState,
   type NetworkInterfaceInfo,
   type PowerActionInput,
   type PowerActionResult,
   type ScanWifiInput,
+  type SetBrightnessInput,
+  type SetMutedInput,
+  type SetVolumeInput,
   type SystemStats,
   type WifiNetworkInfo
 } from '@shared/systemSchemas'
@@ -80,6 +89,7 @@ import type { ConfigStore } from '../config/configStore'
 import type { AppLogger } from '../logging/logger'
 import type { LockScreenController } from '../security/lockScreenController'
 import type { TlsTrustStore } from '../security/tlsTrustStore'
+import { checkServicesHealth } from '../services/healthChecker'
 import { serializeServicesYaml, validateServicesYaml } from '../services/servicesValidator'
 import type { SystemAdapter } from '../system/types'
 import type { UpdaterController } from '../updater/updaterController'
@@ -164,6 +174,18 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
 
       if (saved.maxWarmViews !== current.maxWarmViews) {
         viewManager.setMaxWarmViews(saved.maxWarmViews)
+      }
+
+      if (saved.allowPrereleaseUpdates !== current.allowPrereleaseUpdates) {
+        updaterController.setAllowPrerelease(saved.allowPrereleaseUpdates)
+      }
+
+      if (saved.autoCheckUpdates !== current.autoCheckUpdates) {
+        if (saved.autoCheckUpdates && app.isPackaged && !isTestMode) {
+          updaterController.startPeriodicChecks()
+        } else {
+          updaterController.stopPeriodicChecks()
+        }
       }
 
       const win = getMainWindow()
@@ -288,6 +310,16 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
         rawYaml,
         validation
       }
+    }
+  )
+
+  registerIpcHandler<void, ServiceHealthMap>(
+    ipcMain,
+    IPC_CHANNELS.SERVICES_CHECK_HEALTH,
+    null,
+    () => {
+      const loaded = servicesStore.load()
+      return checkServicesHealth(loaded.data, { tlsTrustStore })
     }
   )
 
@@ -443,6 +475,41 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
     IPC_CHANNELS.SYSTEM_POWER_ACTION,
     PowerActionInputSchema,
     (input) => systemAdapter.powerAction(input.action)
+  )
+
+  registerIpcHandler<void, HardwareControlsState>(
+    ipcMain,
+    IPC_CHANNELS.HARDWARE_GET_STATE,
+    null,
+    () => systemAdapter.getHardwareState()
+  )
+
+  registerIpcHandler<SetBrightnessInput, HardwareControlsState>(
+    ipcMain,
+    IPC_CHANNELS.HARDWARE_SET_BRIGHTNESS,
+    SetBrightnessInputSchema,
+    (input) => systemAdapter.setBrightness(input.percent)
+  )
+
+  registerIpcHandler<void, BlankScreenResult>(
+    ipcMain,
+    IPC_CHANNELS.HARDWARE_BLANK_SCREEN,
+    null,
+    () => systemAdapter.blankScreen()
+  )
+
+  registerIpcHandler<SetVolumeInput, HardwareControlsState>(
+    ipcMain,
+    IPC_CHANNELS.HARDWARE_SET_VOLUME,
+    SetVolumeInputSchema,
+    (input) => systemAdapter.setVolume(input.percent)
+  )
+
+  registerIpcHandler<SetMutedInput, HardwareControlsState>(
+    ipcMain,
+    IPC_CHANNELS.HARDWARE_SET_MUTED,
+    SetMutedInputSchema,
+    (input) => systemAdapter.setMuted(input.muted)
   )
 
   registerIpcHandler<void, NetworkInterfaceInfo[]>(

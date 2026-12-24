@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type {
+  ServiceHealthMap,
   ServicesConfig,
   ServicesStats,
   ServicesValidationResult
@@ -26,12 +27,15 @@ export interface ServicesState {
   recoveredFromCorruption: boolean
   recoveryMessage: string | null
   activeServiceId: string | null
+  healthMap: ServiceHealthMap
+  checkingHealth: boolean
 
   loadServices: () => Promise<boolean>
   saveConfig: (config: ServicesConfig) => Promise<boolean>
   saveRawYaml: (rawYaml: string) => Promise<boolean>
   validateYaml: (rawYaml: string) => Promise<ServicesValidationResult | null>
   resetServices: () => Promise<boolean>
+  checkHealth: () => Promise<void>
   togglePin: (groupId: string, serviceId: string) => Promise<boolean>
   setServiceZoom: (groupId: string, serviceId: string, zoomFactor: number) => Promise<boolean>
   selectService: (serviceId: string | null) => void
@@ -50,6 +54,8 @@ export const useServicesStore = create<ServicesState>((set, get) => ({
   recoveredFromCorruption: false,
   recoveryMessage: null,
   activeServiceId: null,
+  healthMap: {},
+  checkingHealth: false,
 
   loadServices: async () => {
     set({ loading: true, error: null })
@@ -179,6 +185,8 @@ export const useServicesStore = create<ServicesState>((set, get) => ({
         recoveredFromCorruption: false,
         recoveryMessage: null,
         activeServiceId: null,
+  healthMap: {},
+  checkingHealth: false,
         saving: false,
         error: null
       })
@@ -189,6 +197,21 @@ export const useServicesStore = create<ServicesState>((set, get) => ({
         error: error instanceof Error ? error.message : 'Failed to reset services'
       })
       return false
+    }
+  },
+
+  checkHealth: async () => {
+    if (get().checkingHealth) return
+    set({ checkingHealth: true })
+    try {
+      const result = await getHomeOsApi().checkServicesHealth()
+      if (result.ok) {
+        set({ healthMap: result.data, checkingHealth: false })
+      } else {
+        set({ checkingHealth: false })
+      }
+    } catch {
+      set({ checkingHealth: false })
     }
   },
 

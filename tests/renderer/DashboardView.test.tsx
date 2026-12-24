@@ -50,6 +50,9 @@ describe('DashboardView', () => {
     expect(within(pinnedSection).getByRole('button', { name: 'Home Assistant' })).toBeInTheDocument()
     expect(within(pinnedSection).getByRole('button', { name: 'Node-RED' })).toBeInTheDocument()
     expect(within(pinnedSection).getByRole('button', { name: 'Plex' })).toBeInTheDocument()
+    await waitFor(() => {
+      expect(screen.getAllByTestId('service-health-dot')).toHaveLength(6)
+    })
   })
 
   it('filters cards live via search and supports clear search', async () => {

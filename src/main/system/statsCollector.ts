@@ -1,4 +1,5 @@
 import * as dns from 'node:dns'
+import * as fs from 'node:fs'
 import * as os from 'node:os'
 import si from 'systeminformation'
 import {
@@ -64,12 +65,66 @@ function getPrimaryOsNetwork(): { iface: string; ip4: string } | null {
   return null
 }
 
+export function parseProcNetDev(content: string): Map<string, { rxBytes: number; txBytes: number }> {
+  const map = new Map<string, { rxBytes: number; txBytes: number }>()
+  for (const rawLine of content.split(/\r?\n/)) {
+    const sepIdx = rawLine.indexOf(':')
+    if (sepIdx <= 0) continue
+    const iface = rawLine.slice(0, sepIdx).trim()
+    if (!iface) continue
+    const cols = rawLine.slice(sepIdx + 1).trim().split(/\s+/)
+    if (cols.length < 9) continue
+    const rxBytes = Number(cols[0])
+    const txBytes = Number(cols[8])
+    if (Number.isFinite(rxBytes) && Number.isFinite(txBytes)) {
+      map.set(iface, { rxBytes, txBytes })
+    }
+  }
+  return map
+}
+
+let prevNetSample: { iface: string; rxBytes: number; txBytes: number; at: number } | null = null
+
+function readLinuxNetworkThroughput(
+  iface: string,
+  nowMs: number = Date.now()
+): { rxBytesPerSec: number; txBytesPerSec: number } | null {
+  try {
+    const raw = fs.readFileSync('/proc/net/dev', 'utf8')
+    const parsed = parseProcNetDev(raw)
+    const entry = parsed.get(iface)
+    if (!entry) return null
+
+    if (!prevNetSample || prevNetSample.iface !== iface) {
+      prevNetSample = { iface, rxBytes: entry.rxBytes, txBytes: entry.txBytes, at: nowMs }
+      return { rxBytesPerSec: 0, txBytesPerSec: 0 }
+    }
+
+    const dtSec = (nowMs - prevNetSample.at) / 1000
+    const rxDelta = entry.rxBytes - prevNetSample.rxBytes
+    const txDelta = entry.txBytes - prevNetSample.txBytes
+    prevNetSample = { iface, rxBytes: entry.rxBytes, txBytes: entry.txBytes, at: nowMs }
+
+    if (dtSec <= 0 || rxDelta < 0 || txDelta < 0) {
+      return { rxBytesPerSec: 0, txBytesPerSec: 0 }
+    }
+    return {
+      rxBytesPerSec: Math.round(rxDelta / dtSec),
+      txBytesPerSec: Math.round(txDelta / dtSec)
+    }
+  } catch {
+    return null
+  }
+}
+
 let cachedSlowStats: {
   at: number
   storage: SystemStats['storage']
   temperatureC: number | null
   wifiSsid: string | null
   wifiSignalPercent: number | null
+  rxBytesPerSec: number
+  txBytesPerSec: number
 } | null = null
 
 let slowRefreshInFlight: Promise<void> | null = null
@@ -85,6 +140,8 @@ async function refreshSlowStats(
   let temperatureC: number | null = cachedSlowStats?.temperatureC ?? null
   let wifiSsid: string | null = null
   let wifiSignalPercent: number | null = null
+  let rxBytesPerSec = cachedSlowStats?.rxBytesPerSec ?? 0
+  let txBytesPerSec = cachedSlowStats?.txBytesPerSec ?? 0
 
   try {
     const fsData = await si.fsSize()
@@ -140,12 +197,27 @@ async function refreshSlowStats(
     }
   }
 
+  if (platform !== 'linux' && primaryIface) {
+    try {
+      const netStats = await si.networkStats(primaryIface)
+      const entry = netStats.find((n) => n.iface === primaryIface) ?? netStats[0]
+      if (entry) {
+        rxBytesPerSec = Math.max(0, Math.round(entry.rx_sec || 0))
+        txBytesPerSec = Math.max(0, Math.round(entry.tx_sec || 0))
+      }
+    } catch {
+      // Keep previous cached throughput value
+    }
+  }
+
   cachedSlowStats = {
     at: Date.now(),
     storage,
     temperatureC,
     wifiSsid,
-    wifiSignalPercent
+    wifiSignalPercent,
+    rxBytesPerSec,
+    txBytesPerSec
   }
 }
 
@@ -171,6 +243,8 @@ export async function collectSystemStats(
 
   const loadAvg1m = Number((os.loadavg()[0] ?? 0).toFixed(2))
   const cpuUsage = readCpuUsagePercent()
+  const linuxNetRates =
+    platform === 'linux' && primaryNet ? readLinuxNetworkThroughput(primaryNet.iface) : null
 
   return {
     cpu: {
@@ -194,8 +268,8 @@ export async function collectSystemStats(
           ip4: primaryNet.ip4,
           ssid: cachedSlowStats?.wifiSsid ?? null,
           signalPercent: cachedSlowStats?.wifiSignalPercent ?? null,
-          rxBytesPerSec: 0,
-          txBytesPerSec: 0
+          rxBytesPerSec: linuxNetRates?.rxBytesPerSec ?? cachedSlowStats?.rxBytesPerSec ?? 0,
+          txBytesPerSec: linuxNetRates?.txBytesPerSec ?? cachedSlowStats?.txBytesPerSec ?? 0
         }
       : null,
     uptimeSeconds: Math.round(os.uptime()),

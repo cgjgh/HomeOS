@@ -22,6 +22,7 @@ export function TopBar(): React.JSX.Element {
   const minimizeWindow = useAppStore((s) => s.minimizeWindow)
   const toggleMaximizeWindow = useAppStore((s) => s.toggleMaximizeWindow)
   const setSearchQuery = useAppStore((s) => s.setSearchQuery)
+  const openDialog = useAppStore((s) => s.openDialog)
   const requestProtectedDialog = useAppStore((s) => s.requestProtectedDialog)
 
   const config = useServicesStore((s) => s.config)
@@ -128,7 +129,7 @@ export function TopBar(): React.JSX.Element {
           onClick={() => requestProtectedDialog('network-settings')}
           aria-label="System telemetry summary"
           title="Open Network Settings"
-          className="hidden h-9 cursor-pointer items-center gap-2.5 rounded-lg border px-2.5 text-[11px] font-medium tabular-nums transition-colors hover:bg-[var(--bg-hover)] xl:flex"
+          className="hidden h-9 cursor-pointer items-center gap-2.5 rounded-lg border px-2.5 text-[11px] font-medium tabular-nums transition-colors hover:bg-[var(--bg-hover)] lg:flex"
           style={{
             backgroundColor: 'var(--bg-elevated)',
             borderColor: 'var(--border-subtle)',
@@ -164,6 +165,16 @@ export function TopBar(): React.JSX.Element {
             {date}
           </span>
         </div>
+
+        <button
+          type="button"
+          onClick={() => openDialog('hardware-controls')}
+          aria-label="Hardware controls"
+          title="Display & Audio controls"
+          className="touch-target flex cursor-pointer items-center justify-center rounded-lg hover:bg-[var(--bg-hover)]"
+        >
+          <Icon icon="lucide:sliders-horizontal" className="h-5 w-5" />
+        </button>
 
         <button
           type="button"

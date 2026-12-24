@@ -4,6 +4,7 @@ import { useUpdaterStore } from '@/stores/useUpdaterStore'
 export function UpdateBanner(): React.JSX.Element | null {
   const status = useUpdaterStore((s) => s.status)
   const availableVersion = useUpdaterStore((s) => s.availableVersion)
+  const canAutoInstall = useUpdaterStore((s) => s.canAutoInstall)
   const downloadPercent = useUpdaterStore((s) => s.downloadPercent)
   const dismissed = useUpdaterStore((s) => s.dismissed)
   const downloadUpdate = useUpdaterStore((s) => s.downloadUpdate)
@@ -34,7 +35,9 @@ export function UpdateBanner(): React.JSX.Element | null {
         />
         <span>
           {status === 'available' &&
-            `HomeOS ${availableVersion ?? ''} is available to download.`}
+            (canAutoInstall
+              ? `HomeOS ${availableVersion ?? ''} is available to download.`
+              : `HomeOS ${availableVersion ?? ''} is available on GitHub Releases (.deb manual install).`)}
           {status === 'downloading' &&
             `Downloading update${availableVersion ? ` ${availableVersion}` : ''} (${downloadPercent ?? 0}%)...`}
           {status === 'downloaded' &&
@@ -43,7 +46,7 @@ export function UpdateBanner(): React.JSX.Element | null {
       </div>
 
       <div className="flex items-center gap-2">
-        {status === 'available' && (
+        {status === 'available' && canAutoInstall && (
           <button
             type="button"
             onClick={() => void downloadUpdate()}
@@ -52,7 +55,7 @@ export function UpdateBanner(): React.JSX.Element | null {
             Download
           </button>
         )}
-        {status === 'downloaded' && (
+        {status === 'downloaded' && canAutoInstall && (
           <button
             type="button"
             onClick={() => void installUpdate()}

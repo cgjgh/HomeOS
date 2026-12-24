@@ -204,3 +204,36 @@ export interface PowerActionResult {
   dryRun: boolean
   message: string
 }
+
+export interface HardwareControlsState {
+  brightness: {
+    supported: boolean
+    percent: number | null
+  }
+  volume: {
+    supported: boolean
+    percent: number | null
+    muted: boolean
+  }
+  blankSupported: boolean
+}
+
+export const SetBrightnessInputSchema = z.object({
+  percent: z.number().finite().min(0).max(100).transform((n) => Math.round(n))
+})
+export type SetBrightnessInput = z.infer<typeof SetBrightnessInputSchema>
+
+export const SetVolumeInputSchema = z.object({
+  percent: z.number().finite().min(0).max(100).transform((n) => Math.round(n))
+})
+export type SetVolumeInput = z.infer<typeof SetVolumeInputSchema>
+
+export const SetMutedInputSchema = z.object({
+  muted: z.boolean()
+})
+export type SetMutedInput = z.infer<typeof SetMutedInputSchema>
+
+export interface BlankScreenResult {
+  dryRun: boolean
+  message: string
+}

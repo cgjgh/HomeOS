@@ -4,17 +4,108 @@ on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: 'Version bump before creating tag (use none to release existing HEAD tag)'
+        required: true
+        type: choice
+        default: patch
+        options:
+          - patch
+          - minor
+          - major
+          - none
+      prerelease:
+        description: 'Mark GitHub Release as a pre-release (beta)'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
 
 jobs:
+  prepare-tag:
+    name: Prepare Release Tag
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+      prerelease: ${{ steps.resolve.outputs.prerelease }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Resolve or bump version tag
+        id: resolve
+        shell: bash
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" && "${{ inputs.bump }}" != "none" ]]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            TAG="$(npm version "${{ inputs.bump }}" -m "chore(release): %s")"
+            git push origin HEAD:main --follow-tags
+            echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+            echo "prerelease=${{ inputs.prerelease }}" >> "$GITHUB_OUTPUT"
+          elif [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            VER="$(node -p "require('./package.json').version")"
+            echo "tag=v${VER}" >> "$GITHUB_OUTPUT"
+            echo "prerelease=${{ inputs.prerelease }}" >> "$GITHUB_OUTPUT"
+          else
+            TAG="${GITHUB_REF_NAME}"
+            IS_PRE="false"
+            if [[ "${TAG}" == *-* ]]; then
+              IS_PRE="true"
+            fi
+            echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+            echo "prerelease=${IS_PRE}" >> "$GITHUB_OUTPUT"
+          fi
+
+  verify:
+    name: Verify (typecheck, lint, unit, renderer)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Unit tests
+        run: npm run test:unit
+
+      - name: Renderer tests
+        run: npm run test:renderer
+
   build-linux-arm64:
     name: Build Raspberry Pi ARM64 (.deb / .AppImage)
+    needs: [prepare-tag, verify]
     runs-on: ubuntu-24.04-arm
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare-tag.outputs.tag }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -35,14 +126,18 @@ jobs:
           path: |
             release/*.deb
             release/*.AppImage
+            release/*.blockmap
             release/latest-linux-arm64.yml
 
   build-windows-x64:
     name: Build Windows x64 (NSIS / Portable)
+    needs: [prepare-tag, verify]
     runs-on: windows-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare-tag.outputs.tag }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -62,4 +157,26 @@ jobs:
           name: homeos-windows-x64
           path: |
             release/*.exe
+            release/*.blockmap
             release/latest.yml
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [prepare-tag, build-linux-arm64, build-windows-x64]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Publish GitHub Release with auto-update metadata
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.prepare-tag.outputs.tag }}
+          name: HomeOS ${{ needs.prepare-tag.outputs.tag }}
+          prerelease: ${{ needs.prepare-tag.outputs.prerelease == 'true' }}
+          generate_release_notes: true
+          files: |
+            artifacts/homeos-linux-arm64/*
+            artifacts/homeos-windows-x64/*

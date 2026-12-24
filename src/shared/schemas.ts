@@ -18,7 +18,10 @@ export const AppSettingsSchema = z.object({
   keyboardShowOnFocus: z.boolean().default(true),
   keyboardAutoNumeric: z.boolean().default(true),
   keyboardScale: KeyboardScaleSchema.default('normal'),
-  startupServiceId: z.string().nullable().default(null)
+  startupServiceId: z.string().nullable().default(null),
+  enableHealthChecks: z.boolean().default(true),
+  autoCheckUpdates: z.boolean().default(true),
+  allowPrereleaseUpdates: z.boolean().default(false)
 })
 
 export type AppSettings = z.infer<typeof AppSettingsSchema>

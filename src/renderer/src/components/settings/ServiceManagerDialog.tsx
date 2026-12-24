@@ -207,7 +207,8 @@ export function ServiceManagerDialog(): React.JSX.Element {
       icon: 'mdi:application',
       description: '',
       pinned: false,
-      zoomFactor: 1
+      zoomFactor: 1,
+      refreshIntervalSec: 0
     }
     updateGroup(selectedGroup.id, (g) => ({
       ...g,
@@ -751,6 +752,30 @@ export function ServiceManagerDialog(): React.JSX.Element {
                                 }
                                 placeholder="Short description shown on dashboard card"
                                 className="h-10 rounded-lg border px-3 text-sm outline-none focus:border-[var(--accent)]"
+                                style={{
+                                  backgroundColor: 'var(--bg-surface)',
+                                  borderColor: 'var(--border-subtle)'
+                                }}
+                              />
+                            </label>
+
+                            <label className="flex flex-col gap-1 text-xs font-medium">
+                              Auto-Refresh Interval (seconds, 0 = off)
+                              <input
+                                type="number"
+                                min={0}
+                                max={86400}
+                                step={10}
+                                value={selectedService.refreshIntervalSec}
+                                onChange={(e) => {
+                                  const val = Number(e.target.value)
+                                  if (Number.isInteger(val) && val >= 0 && val <= 86400) {
+                                    handleUpdateService(selectedGroup.id, selectedService.id, {
+                                      refreshIntervalSec: val
+                                    })
+                                  }
+                                }}
+                                className="h-10 w-36 rounded-lg border px-3 text-sm outline-none focus:border-[var(--accent)]"
                                 style={{
                                   backgroundColor: 'var(--bg-surface)',
                                   borderColor: 'var(--border-subtle)'

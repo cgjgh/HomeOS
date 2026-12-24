@@ -6,7 +6,9 @@ import {
   escapeXml,
   parseDnsList,
   type ApplyIpConfigInput,
+  type BlankScreenResult,
   type ConnectWifiInput,
+  type HardwareControlsState,
   type PowerAction,
   type PowerActionResult
 } from '@shared/systemSchemas'
@@ -70,6 +72,9 @@ export class WindowsAdapter implements SystemAdapter {
   private readonly runner: CommandRunner
   private readonly dryRunPower: boolean
   private readonly tempDir: string
+  private simulatedBrightness = 75
+  private simulatedVolume = 60
+  private simulatedMuted = false
 
   constructor(options: WindowsAdapterOptions = {}) {
     this.runner = options.runner ?? defaultCommandRunner
@@ -186,5 +191,87 @@ export class WindowsAdapter implements SystemAdapter {
       dryRun: false,
       message: `${action === 'reboot' ? 'Reboot' : 'Shutdown'} command sent.`
     }
+  }
+
+  public async getHardwareState(): Promise<HardwareControlsState> {
+    if (this.dryRunPower) {
+      return {
+        brightness: { supported: true, percent: this.simulatedBrightness },
+        volume: { supported: true, percent: this.simulatedVolume, muted: this.simulatedMuted },
+        blankSupported: true
+      }
+    }
+
+    let brightness: HardwareControlsState['brightness'] = { supported: false, percent: null }
+    try {
+      const { stdout } = await this.runner('powershell.exe', [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        '(Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightness -ErrorAction Stop | Select-Object -First 1).CurrentBrightness'
+      ])
+      const val = parseInt(stdout.trim(), 10)
+      if (Number.isFinite(val)) {
+        brightness = { supported: true, percent: Math.max(0, Math.min(100, val)) }
+      }
+    } catch {
+      // Desktop monitors without internal backlight report unsupported
+    }
+
+    return {
+      brightness,
+      volume: { supported: false, percent: null, muted: false },
+      blankSupported: true
+    }
+  }
+
+  public async setBrightness(percent: number): Promise<HardwareControlsState> {
+    const clamped = Math.max(0, Math.min(100, Math.round(percent)))
+    if (this.dryRunPower) {
+      this.simulatedBrightness = clamped
+      return this.getHardwareState()
+    }
+    try {
+      await this.runner('powershell.exe', [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        `$m = Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightnessMethods -ErrorAction Stop | Select-Object -First 1; Invoke-CimMethod -InputObject $m -MethodName WmiSetBrightness -Arguments @{ Timeout = 1; Brightness = ${clamped} } | Out-Null`
+      ])
+    } catch {
+      // Ignore if monitor doesn't expose WMI backlight
+    }
+    return this.getHardwareState()
+  }
+
+  public async blankScreen(): Promise<BlankScreenResult> {
+    if (this.dryRunPower) {
+      return {
+        dryRun: true,
+        message: 'Simulated screen blank (dry-run test mode).'
+      }
+    }
+    await this.runner('powershell.exe', [
+      '-NoProfile',
+      '-NonInteractive',
+      '-Command',
+      'Add-Type -TypeDefinition "using System; using System.Runtime.InteropServices; public class Disp { [DllImport(\\"user32.dll\\")] public static extern int SendMessage(int hWnd, int hMsg, int wParam, int lParam); }"; [Disp]::SendMessage(0xffff, 0x0112, 0xf170, 2) | Out-Null'
+    ])
+    return { dryRun: false, message: 'Display blank signal sent.' }
+  }
+
+  public async setVolume(percent: number): Promise<HardwareControlsState> {
+    const clamped = Math.max(0, Math.min(100, Math.round(percent)))
+    if (this.dryRunPower) {
+      this.simulatedVolume = clamped
+    }
+    return this.getHardwareState()
+  }
+
+  public async setMuted(muted: boolean): Promise<HardwareControlsState> {
+    if (this.dryRunPower) {
+      this.simulatedMuted = muted
+    }
+    return this.getHardwareState()
   }
 }

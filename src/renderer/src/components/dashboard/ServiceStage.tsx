@@ -3,6 +3,7 @@ import { Icon } from '@iconify/react'
 import { normalizeHostKey, type ViewBounds } from '@shared/viewsSchemas'
 import { findServiceById } from '@/lib/servicesFilter'
 import { useAppStore } from '@/stores/useAppStore'
+import { useLockStore } from '@/stores/useLockStore'
 import { useServicesStore } from '@/stores/useServicesStore'
 import { useViewStore } from '@/stores/useViewStore'
 
@@ -23,6 +24,7 @@ export function ServiceStage(): React.JSX.Element {
 
   const zenMode = useAppStore((s) => s.zenMode)
   const setZenMode = useAppStore((s) => s.setZenMode)
+  const isLocked = useLockStore((s) => s.isLocked)
 
   const config = useServicesStore((s) => s.config)
   const activeServiceId = useServicesStore((s) => s.activeServiceId)
@@ -47,6 +49,16 @@ export function ServiceStage(): React.JSX.Element {
   const serviceId = match?.service.id ?? null
   const serviceUrl = match?.service.url ?? null
   const serviceZoom = match?.service.zoomFactor ?? 1
+  const refreshIntervalSec = match?.service.refreshIntervalSec ?? 0
+
+  // Optional periodic auto-refresh for 24/7 dashboards (e.g. Grafana/PLC)
+  useEffect(() => {
+    if (!serviceId || refreshIntervalSec < 10 || isLocked) return
+    const timer = window.setInterval(() => {
+      void navigateView(serviceId, 'reload')
+    }, refreshIntervalSec * 1000)
+    return () => window.clearInterval(timer)
+  }, [serviceId, refreshIntervalSec, isLocked, navigateView])
 
   // Mount & sync active WebContentsView with viewport bounds
   useEffect(() => {
@@ -295,6 +307,20 @@ export function ServiceStage(): React.JSX.Element {
           >
             Warm: {poolStatus.warmServiceIds.length}/{poolStatus.maxWarmViews}
           </span>
+
+          {refreshIntervalSec >= 10 && (
+            <span
+              title={`Auto-refresh every ${refreshIntervalSec}s`}
+              className="hidden rounded-lg border px-2 py-1.5 text-[11px] font-medium tabular-nums xl:inline-flex"
+              style={{
+                backgroundColor: 'var(--bg-elevated)',
+                borderColor: 'var(--border-subtle)',
+                color: 'var(--text-secondary)'
+              }}
+            >
+              ↻ {refreshIntervalSec}s
+            </span>
+          )}
 
           <button
             type="button"

@@ -295,6 +295,14 @@ export function AppSettingsDialog(): React.JSX.Element {
                 onCheckedChange={(checked) => void updateSettings({ reducedMotion: checked })}
               />
 
+              <SettingSwitchRow
+                id="setting-health-checks"
+                label="Service Health Checks"
+                description="Periodically probe services to show online/offline status dots."
+                checked={settings.enableHealthChecks}
+                onCheckedChange={(checked) => void updateSettings({ enableHealthChecks: checked })}
+              />
+
               <div
                 className="flex items-center justify-between gap-4 rounded-xl border px-4 py-3"
                 style={{
@@ -753,42 +761,107 @@ export function AppSettingsDialog(): React.JSX.Element {
               <h3 className="text-xs font-semibold tracking-wider uppercase" style={{ color: 'var(--text-muted)' }}>
                 Software Updates
               </h3>
+              <SettingSwitchRow
+                id="setting-auto-updates"
+                label="Auto-check for Updates"
+                description="Check GitHub Releases automatically on startup and every 4 hours."
+                checked={settings.autoCheckUpdates}
+                onCheckedChange={(checked) => void updateSettings({ autoCheckUpdates: checked })}
+              />
+              <SettingSwitchRow
+                id="setting-prerelease-updates"
+                label="Include Pre-releases (Beta)"
+                description="Receive beta/release-candidate builds when available."
+                checked={settings.allowPrereleaseUpdates}
+                onCheckedChange={(checked) =>
+                  void updateSettings({ allowPrereleaseUpdates: checked })
+                }
+              />
               <div
-                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3"
+                className="flex flex-col gap-3 rounded-xl border px-4 py-3"
                 style={{
                   backgroundColor: 'var(--bg-elevated)',
                   borderColor: 'var(--border-subtle)'
                 }}
               >
-                <div>
-                  <div className="text-sm font-medium">HomeOS v{updater.currentVersion}</div>
-                  <p className="text-xs" data-testid="updater-status-text" style={{ color: 'var(--text-muted)' }}>
-                    {updater.status === 'unsupported'
-                      ? 'Auto-updates are available in packaged builds.'
-                      : updater.status === 'checking'
-                        ? 'Checking for updates...'
-                        : updater.status === 'not-available'
-                          ? 'You are on the latest version.'
-                          : updater.status === 'available'
-                            ? `Version ${updater.availableVersion} is available.`
-                            : updater.status === 'downloading'
-                              ? `Downloading (${updater.downloadPercent ?? 0}%)...`
-                              : updater.status === 'downloaded'
-                                ? `Version ${updater.availableVersion} ready to install.`
-                                : updater.status === 'error'
-                                  ? updater.error ?? 'Update check failed.'
-                                  : 'Check GitHub Releases for updates.'}
-                  </p>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <div className="text-sm font-medium">HomeOS v{updater.currentVersion}</div>
+                    <p className="text-xs" data-testid="updater-status-text" style={{ color: 'var(--text-muted)' }}>
+                      {updater.status === 'unsupported'
+                        ? 'Auto-updates are available in packaged builds.'
+                        : updater.status === 'checking'
+                          ? 'Checking for updates...'
+                          : updater.status === 'not-available'
+                            ? 'You are on the latest version.'
+                            : updater.status === 'available'
+                              ? updater.canAutoInstall
+                                ? `Version ${updater.availableVersion} is available.`
+                                : `Version ${updater.availableVersion} is available for manual download (.deb).`
+                              : updater.status === 'downloading'
+                                ? `Downloading (${updater.downloadPercent ?? 0}%)...`
+                                : updater.status === 'downloaded'
+                                  ? `Version ${updater.availableVersion} ready to install.`
+                                  : updater.status === 'error'
+                                    ? updater.error ?? 'Update check failed.'
+                                    : 'Check GitHub Releases for updates.'}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {updater.status === 'available' && updater.canAutoInstall && (
+                      <button
+                        type="button"
+                        onClick={() => void updater.downloadUpdate()}
+                        className="touch-target cursor-pointer rounded-xl px-3.5 text-xs font-semibold text-white"
+                        style={{ backgroundColor: 'var(--accent)' }}
+                      >
+                        Download Update
+                      </button>
+                    )}
+                    {updater.status === 'downloaded' && updater.canAutoInstall && (
+                      <button
+                        type="button"
+                        onClick={() => void updater.installUpdate()}
+                        className="touch-target cursor-pointer rounded-xl bg-emerald-500 px-3.5 text-xs font-semibold text-zinc-950 hover:bg-emerald-400"
+                      >
+                        Restart & Install
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={updater.status === 'checking' || updater.status === 'downloading'}
+                      onClick={() => void updater.checkForUpdates()}
+                      className="touch-target cursor-pointer rounded-xl border px-3.5 text-xs font-medium hover:bg-[var(--bg-hover)] disabled:opacity-50"
+                      style={{ borderColor: 'var(--border-subtle)' }}
+                    >
+                      Check for Updates
+                    </button>
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  disabled={updater.status === 'checking' || updater.status === 'downloading'}
-                  onClick={() => void updater.checkForUpdates()}
-                  className="touch-target cursor-pointer rounded-xl border px-3.5 text-xs font-medium hover:bg-[var(--bg-hover)] disabled:opacity-50"
-                  style={{ borderColor: 'var(--border-subtle)' }}
-                >
-                  Check for Updates
-                </button>
+
+                {updater.status === 'downloading' && (
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-zinc-700/60">
+                    <div
+                      className="h-full transition-[width]"
+                      style={{
+                        width: `${updater.downloadPercent ?? 0}%`,
+                        backgroundColor: 'var(--accent)'
+                      }}
+                    />
+                  </div>
+                )}
+
+                {updater.releaseNotes && (
+                  <p className="max-h-20 overflow-y-auto rounded-lg border p-2 text-[11px]" style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}>
+                    {updater.releaseNotes}
+                  </p>
+                )}
+
+                {updater.status === 'available' && !updater.canAutoInstall && updater.releaseUrl && (
+                  <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                    Release page: <span className="font-mono">{updater.releaseUrl}</span>
+                  </p>
+                )}
               </div>
             </section>
 

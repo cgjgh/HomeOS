@@ -1,5 +1,7 @@
 import type { UpdaterState } from '@shared/updaterSchemas'
 
+export const DEFAULT_RELEASE_URL = 'https://github.com/cgjgh/HomeOS/releases/latest'
+
 export interface UpdaterUpdateInfo {
   version: string
   releaseNotes?: string | Array<{ note?: string | null }> | null
@@ -12,9 +14,11 @@ export interface UpdaterProgressInfo {
 export interface UpdaterBackend {
   autoDownload: boolean
   autoInstallOnAppQuit: boolean
+  allowPrerelease?: boolean
+  requestHeaders?: Record<string, string>
   checkForUpdates(): Promise<unknown>
   downloadUpdate(): Promise<unknown>
-  quitAndInstall(): void
+  quitAndInstall(isSilent?: boolean, isForceRunAfter?: boolean): void
   on(event: 'checking-for-update', listener: () => void): void
   on(event: 'update-available', listener: (info: UpdaterUpdateInfo) => void): void
   on(event: 'update-not-available', listener: (info: UpdaterUpdateInfo) => void): void
@@ -26,8 +30,14 @@ export interface UpdaterBackend {
 export interface UpdaterControllerOptions {
   currentVersion: string
   isPackaged: boolean
+  platform?: NodeJS.Platform
+  isAppImage?: boolean
+  allowPrerelease?: boolean
+  updateToken?: string
+  releaseUrl?: string
   backend?: UpdaterBackend
   onStateChanged?: (state: UpdaterState) => void
+  onLog?: (level: 'info' | 'warn' | 'error', message: string) => void
 }
 
 function normalizeReleaseNotes(
@@ -43,23 +53,46 @@ function normalizeReleaseNotes(
 
 export class UpdaterController {
   private readonly isPackaged: boolean
+  private readonly canAutoInstall: boolean
+  private readonly releaseUrl: string
   private readonly backend?: UpdaterBackend
   private readonly onStateChanged?: (state: UpdaterState) => void
+  private readonly onLog?: (level: 'info' | 'warn' | 'error', message: string) => void
   private state: UpdaterState
+  private initialTimer: ReturnType<typeof setTimeout> | null = null
+  private periodicTimer: ReturnType<typeof setInterval> | null = null
 
   constructor(options: UpdaterControllerOptions) {
     this.isPackaged = options.isPackaged
     this.backend = options.backend
     this.onStateChanged = options.onStateChanged
+    this.onLog = options.onLog
+    this.releaseUrl = options.releaseUrl ?? DEFAULT_RELEASE_URL
+
+    const platform = options.platform ?? process.platform
+    const isAppImage = options.isAppImage ?? Boolean(process.env.APPIMAGE)
+    this.canAutoInstall =
+      this.isPackaged && Boolean(this.backend) && (platform !== 'linux' || isAppImage)
 
     this.state = {
       status: options.isPackaged && options.backend ? 'idle' : 'unsupported',
-      currentVersion: options.currentVersion
+      currentVersion: options.currentVersion,
+      canAutoInstall: this.canAutoInstall,
+      releaseUrl: this.releaseUrl
     }
 
     if (this.isPackaged && this.backend) {
       this.backend.autoDownload = false
-      this.backend.autoInstallOnAppQuit = true
+      this.backend.autoInstallOnAppQuit = this.canAutoInstall
+      if (options.allowPrerelease !== undefined) {
+        this.backend.allowPrerelease = options.allowPrerelease
+      }
+      if (options.updateToken) {
+        this.backend.requestHeaders = {
+          ...(this.backend.requestHeaders ?? {}),
+          Authorization: `token ${options.updateToken}`
+        }
+      }
       this.bindEvents(this.backend)
     }
   }
@@ -68,28 +101,74 @@ export class UpdaterController {
     return { ...this.state }
   }
 
+  public setAllowPrerelease(allow: boolean): void {
+    if (this.backend) {
+      this.backend.allowPrerelease = allow
+    }
+  }
+
+  public startPeriodicChecks(
+    intervalMs: number = 4 * 60 * 60 * 1000,
+    initialDelayMs: number = 15_000
+  ): void {
+    this.stopPeriodicChecks()
+    if (!this.isPackaged || !this.backend) return
+
+    this.initialTimer = setTimeout(() => {
+      this.initialTimer = null
+      void this.checkForUpdates()
+    }, initialDelayMs)
+
+    this.periodicTimer = setInterval(() => {
+      void this.checkForUpdates()
+    }, intervalMs)
+  }
+
+  public stopPeriodicChecks(): void {
+    if (this.initialTimer) {
+      clearTimeout(this.initialTimer)
+      this.initialTimer = null
+    }
+    if (this.periodicTimer) {
+      clearInterval(this.periodicTimer)
+      this.periodicTimer = null
+    }
+  }
+
+  public dispose(): void {
+    this.stopPeriodicChecks()
+  }
+
   public async checkForUpdates(): Promise<UpdaterState> {
     if (!this.isPackaged || !this.backend) {
       return this.setState({
         status: 'unsupported',
         currentVersion: this.state.currentVersion,
+        canAutoInstall: false,
+        releaseUrl: this.releaseUrl,
+        lastCheckedAt: this.state.lastCheckedAt,
         error: undefined
       })
     }
 
     this.setState({
+      ...this.state,
       status: 'checking',
-      currentVersion: this.state.currentVersion,
       error: undefined
     })
 
     try {
       await this.backend.checkForUpdates()
     } catch (error) {
+      const message = error instanceof Error ? error.message : 'Failed to check for updates.'
+      this.onLog?.('warn', `Update check failed: ${message}`)
       this.setState({
         status: 'error',
         currentVersion: this.state.currentVersion,
-        error: error instanceof Error ? error.message : 'Failed to check for updates.'
+        canAutoInstall: this.canAutoInstall,
+        releaseUrl: this.releaseUrl,
+        lastCheckedAt: Date.now(),
+        error: message
       })
     }
 
@@ -97,7 +176,7 @@ export class UpdaterController {
   }
 
   public async downloadUpdate(): Promise<UpdaterState> {
-    if (!this.isPackaged || !this.backend) {
+    if (!this.isPackaged || !this.backend || !this.canAutoInstall) {
       return this.getState()
     }
 
@@ -111,10 +190,15 @@ export class UpdaterController {
     try {
       await this.backend.downloadUpdate()
     } catch (error) {
+      const message = error instanceof Error ? error.message : 'Failed to download update.'
+      this.onLog?.('error', `Update download failed: ${message}`)
       this.setState({
         status: 'error',
         currentVersion: this.state.currentVersion,
-        error: error instanceof Error ? error.message : 'Failed to download update.'
+        canAutoInstall: this.canAutoInstall,
+        releaseUrl: this.releaseUrl,
+        lastCheckedAt: this.state.lastCheckedAt,
+        error: message
       })
     }
 
@@ -122,33 +206,41 @@ export class UpdaterController {
   }
 
   public installUpdate(): void {
-    if (!this.isPackaged || !this.backend) return
+    if (!this.isPackaged || !this.backend || !this.canAutoInstall) return
     if (this.state.status !== 'downloaded') return
-    this.backend.quitAndInstall()
+    this.onLog?.('info', `Installing downloaded update ${this.state.availableVersion ?? ''}`)
+    this.backend.quitAndInstall(false, true)
   }
 
   private bindEvents(backend: UpdaterBackend): void {
     backend.on('checking-for-update', () => {
       this.setState({
+        ...this.state,
         status: 'checking',
-        currentVersion: this.state.currentVersion,
         error: undefined
       })
     })
 
     backend.on('update-available', (info) => {
+      this.onLog?.('info', `Update available: v${info.version}`)
       this.setState({
         status: 'available',
         currentVersion: this.state.currentVersion,
+        canAutoInstall: this.canAutoInstall,
+        releaseUrl: this.releaseUrl,
         availableVersion: info.version,
-        releaseNotes: normalizeReleaseNotes(info.releaseNotes)
+        releaseNotes: normalizeReleaseNotes(info.releaseNotes),
+        lastCheckedAt: Date.now()
       })
     })
 
     backend.on('update-not-available', () => {
       this.setState({
         status: 'not-available',
-        currentVersion: this.state.currentVersion
+        currentVersion: this.state.currentVersion,
+        canAutoInstall: this.canAutoInstall,
+        releaseUrl: this.releaseUrl,
+        lastCheckedAt: Date.now()
       })
     })
 
@@ -164,20 +256,29 @@ export class UpdaterController {
     })
 
     backend.on('update-downloaded', (info) => {
+      this.onLog?.('info', `Update downloaded: v${info.version}`)
       this.setState({
         status: 'downloaded',
         currentVersion: this.state.currentVersion,
+        canAutoInstall: this.canAutoInstall,
+        releaseUrl: this.releaseUrl,
         availableVersion: info.version,
         downloadPercent: 100,
-        releaseNotes: normalizeReleaseNotes(info.releaseNotes)
+        releaseNotes: normalizeReleaseNotes(info.releaseNotes),
+        lastCheckedAt: this.state.lastCheckedAt ?? Date.now()
       })
     })
 
     backend.on('error', (error) => {
+      const message = error?.message || 'Update error.'
+      this.onLog?.('warn', `Updater error: ${message}`)
       this.setState({
         status: 'error',
         currentVersion: this.state.currentVersion,
-        error: error?.message || 'Update error.'
+        canAutoInstall: this.canAutoInstall,
+        releaseUrl: this.releaseUrl,
+        lastCheckedAt: this.state.lastCheckedAt,
+        error: message
       })
     })
   }

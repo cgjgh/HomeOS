@@ -35,15 +35,24 @@ describe('packaging & Raspberry Pi deployment artifacts', () => {
     expect(ci.jobs.test).toBeTruthy()
     expect(release.jobs['build-linux-arm64']['runs-on']).toBe('ubuntu-24.04-arm')
     expect(release.jobs['build-windows-x64']['runs-on']).toBe('windows-latest')
+    const rawRelease = fs.readFileSync(path.join(ROOT, '.github/workflows/release.yml'), 'utf8')
+    expect(rawRelease).toContain('verify:')
+    expect(rawRelease).toContain('publish-release:')
+    expect(rawRelease).toContain('softprops/action-gh-release@v2')
+    expect(rawRelease).toContain('workflow_dispatch:')
   })
 
-  it('includes Raspberry Pi Wayland kiosk systemd service, Polkit rules, and installer', () => {
+  it('includes Raspberry Pi Wayland kiosk systemd service, Polkit rules, backlight udev rule, and installer', () => {
     const service = fs.readFileSync(
       path.join(ROOT, 'deploy/raspberry-pi/homeos-kiosk.service'),
       'utf8'
     )
     const rules = fs.readFileSync(
       path.join(ROOT, 'deploy/raspberry-pi/50-homeos-kiosk.rules'),
+      'utf8'
+    )
+    const backlightRules = fs.readFileSync(
+      path.join(ROOT, 'deploy/raspberry-pi/99-homeos-backlight.rules'),
       'utf8'
     )
     const install = fs.readFileSync(path.join(ROOT, 'deploy/raspberry-pi/install.sh'), 'utf8')
@@ -53,6 +62,8 @@ describe('packaging & Raspberry Pi deployment artifacts', () => {
     expect(rules).toContain('org.freedesktop.NetworkManager.')
     expect(rules).toContain('org.freedesktop.login1.reboot')
     expect(rules).toContain('org.freedesktop.login1.power-off')
+    expect(backlightRules).toContain('SUBSYSTEM=="backlight"')
+    expect(install).toContain('99-homeos-backlight.rules')
     expect(install).toContain('set -euo pipefail')
     expect(install).toContain('systemctl enable homeos-kiosk.service')
   })

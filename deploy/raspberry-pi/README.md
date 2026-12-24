@@ -22,4 +22,5 @@ journalctl -u homeos-kiosk.service -n 50 --no-pager
 ## Included Files
 - `homeos-kiosk.service` — `systemd` unit launching `cage` + HomeOS under `--ozone-platform=wayland`.
 - `50-homeos-kiosk.rules` — scoped Polkit permissions for `org.freedesktop.NetworkManager.*` and `org.freedesktop.login1` reboot/power-off actions.
+- `99-homeos-backlight.rules` — udev rule allowing the `video` group to adjust `/sys/class/backlight/*/brightness` without root.
 - `install.sh` — idempotent setup script.

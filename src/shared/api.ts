@@ -7,6 +7,7 @@ import type {
   UpdateAppSettingsInput
 } from './schemas'
 import type {
+  ServiceHealthMap,
   ServicesImportFileResult,
   ServicesLoadResult,
   ServicesSaveInput,
@@ -30,7 +31,9 @@ import type {
 } from './lockSchemas'
 import type {
   ApplyIpConfigInput,
+  BlankScreenResult,
   ConnectWifiInput,
+  HardwareControlsState,
   NetworkInterfaceInfo,
   PowerAction,
   PowerActionResult,
@@ -54,6 +57,7 @@ export interface HomeOsApi {
   validateServicesYaml: (rawYaml: string) => Promise<IpcResult<ServicesValidationResult>>
   resetServices: () => Promise<IpcResult<ServicesSaveResult>>
   importServicesFile: (filePath?: string) => Promise<IpcResult<ServicesImportFileResult>>
+  checkServicesHealth: () => Promise<IpcResult<ServiceHealthMap>>
   showView: (input: ViewShowInput) => Promise<IpcResult<ViewState>>
   hideViews: () => Promise<IpcResult<ViewPoolStatus>>
   setViewBounds: (bounds: ViewBounds) => Promise<IpcResult<void>>
@@ -85,6 +89,11 @@ export interface HomeOsApi {
   disconnectWifi: (iface: string) => Promise<IpcResult<void>>
   applyIpConfig: (input: ApplyIpConfigInput) => Promise<IpcResult<void>>
   powerAction: (action: PowerAction) => Promise<IpcResult<PowerActionResult>>
+  getHardwareState: () => Promise<IpcResult<HardwareControlsState>>
+  setBrightness: (percent: number) => Promise<IpcResult<HardwareControlsState>>
+  blankScreen: () => Promise<IpcResult<BlankScreenResult>>
+  setVolume: (percent: number) => Promise<IpcResult<HardwareControlsState>>
+  setMuted: (muted: boolean) => Promise<IpcResult<HardwareControlsState>>
   exportConfigBundle: (filePath?: string) => Promise<IpcResult<ConfigBundleExportResult>>
   importConfigBundle: (filePath?: string) => Promise<IpcResult<ConfigBundleImportResult>>
   getDiagnosticsReport: () => Promise<IpcResult<DiagnosticsReport>>

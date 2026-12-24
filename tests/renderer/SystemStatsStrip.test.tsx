@@ -31,6 +31,7 @@ describe('SystemStatsStrip', () => {
     expect(screen.getByText('31%')).toBeInTheDocument()
     expect(screen.getByText('ShopWiFi')).toBeInTheDocument()
     expect(screen.getByText('1d 1h 1m')).toBeInTheDocument()
+    expect(screen.getByText(/↓ 12 KB\/s · ↑ 4 KB\/s/)).toBeInTheDocument()
   })
 
   it('does not poll stats while the lock screen is active', () => {

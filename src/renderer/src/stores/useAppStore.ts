@@ -16,6 +16,7 @@ export type DialogId =
   | 'keyboard-settings'
   | 'network-settings'
   | 'power-controls'
+  | 'hardware-controls'
   | null
 
 export interface AppState {

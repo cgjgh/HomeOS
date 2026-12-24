@@ -43,7 +43,8 @@ describe('servicesStore', () => {
               icon: 'mdi:chip',
               description: 'Main PLC',
               pinned: true,
-              zoomFactor: 1
+              zoomFactor: 1,
+              refreshIntervalSec: 0
             }
           ]
         }

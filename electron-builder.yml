@@ -48,3 +48,4 @@ publish:
   - provider: github
     owner: cgjgh
     repo: HomeOS
+    releaseType: release

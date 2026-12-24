@@ -13,7 +13,8 @@ const DIALOG_LABELS: Record<Exclude<DialogId, null>, string> = {
   'service-manager': 'Service Manager',
   'keyboard-settings': 'Keyboard Settings',
   'network-settings': 'Network Settings',
-  'power-controls': 'Power Controls'
+  'power-controls': 'Power Controls',
+  'hardware-controls': 'Hardware Controls'
 }
 
 export function AdminGateDialog(): React.JSX.Element {

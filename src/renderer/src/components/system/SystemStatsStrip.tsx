@@ -21,6 +21,13 @@ export function formatBytesCompact(bytes: number): string {
   return gb >= 10 ? `${Math.round(gb)} GB` : `${gb.toFixed(1)} GB`
 }
 
+export function formatThroughput(bytesPerSec: number): string {
+  if (!Number.isFinite(bytesPerSec) || bytesPerSec <= 0) return '0 B/s'
+  if (bytesPerSec < 1024) return `${Math.round(bytesPerSec)} B/s`
+  if (bytesPerSec < 1024 * 1024) return `${Math.round(bytesPerSec / 1024)} KB/s`
+  return `${(bytesPerSec / (1024 * 1024)).toFixed(1)} MB/s`
+}
+
 export function SystemStatsStrip(): React.JSX.Element {
   const stats = useSystemStore((s) => s.stats)
   const statsLoading = useSystemStore((s) => s.statsLoading)
@@ -63,10 +70,19 @@ export function SystemStatsStrip(): React.JSX.Element {
   const netValue = stats?.network
     ? stats.network.ssid || stats.network.ip4 || stats.network.iface
     : 'Offline'
+  const throughputDetail =
+    stats?.network && (stats.network.rxBytesPerSec > 0 || stats.network.txBytesPerSec > 0)
+      ? `↓ ${formatThroughput(stats.network.rxBytesPerSec)} · ↑ ${formatThroughput(stats.network.txBytesPerSec)}`
+      : null
   const netDetail = stats?.network
-    ? stats.network.signalPercent !== null
-      ? `${stats.network.signalPercent}% signal · ${stats.network.ip4 ?? 'No IP'}`
-      : stats.network.iface
+    ? [
+        stats.network.signalPercent !== null
+          ? `${stats.network.signalPercent}% · ${stats.network.ip4 ?? 'No IP'}`
+          : stats.network.iface,
+        throughputDetail
+      ]
+        .filter(Boolean)
+        .join(' · ')
     : 'No active link'
 
   return (

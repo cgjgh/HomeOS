@@ -1,7 +1,9 @@
 import { execFile } from 'node:child_process'
 import type {
   ApplyIpConfigInput,
+  BlankScreenResult,
   ConnectWifiInput,
+  HardwareControlsState,
   NetworkInterfaceInfo,
   PowerAction,
   PowerActionResult,
@@ -34,4 +36,9 @@ export interface SystemAdapter {
   disconnectWifi(iface: string): Promise<void>
   applyIpConfig(input: ApplyIpConfigInput): Promise<void>
   powerAction(action: PowerAction): Promise<PowerActionResult>
+  getHardwareState(): Promise<HardwareControlsState>
+  setBrightness(percent: number): Promise<HardwareControlsState>
+  blankScreen(): Promise<BlankScreenResult>
+  setVolume(percent: number): Promise<HardwareControlsState>
+  setMuted(muted: boolean): Promise<HardwareControlsState>
 }

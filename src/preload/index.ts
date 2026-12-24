@@ -32,6 +32,7 @@ const homeOsApi: HomeOsApi = {
   resetServices: () => ipcRenderer.invoke(IPC_CHANNELS.SERVICES_RESET),
   importServicesFile: (filePath?: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.SERVICES_IMPORT_FILE, filePath ? { filePath } : undefined),
+  checkServicesHealth: () => ipcRenderer.invoke(IPC_CHANNELS.SERVICES_CHECK_HEALTH),
   showView: (input: ViewShowInput) => ipcRenderer.invoke(IPC_CHANNELS.VIEWS_SHOW, input),
   hideViews: () => ipcRenderer.invoke(IPC_CHANNELS.VIEWS_HIDE),
   setViewBounds: (bounds: ViewBounds) => ipcRenderer.invoke(IPC_CHANNELS.VIEWS_SET_BOUNDS, bounds),
@@ -105,6 +106,11 @@ const homeOsApi: HomeOsApi = {
   disconnectWifi: (iface: string) => ipcRenderer.invoke(IPC_CHANNELS.NETWORK_DISCONNECT_WIFI, { iface }),
   applyIpConfig: (input: ApplyIpConfigInput) => ipcRenderer.invoke(IPC_CHANNELS.NETWORK_APPLY_IP_CONFIG, input),
   powerAction: (action: PowerAction) => ipcRenderer.invoke(IPC_CHANNELS.SYSTEM_POWER_ACTION, { action }),
+  getHardwareState: () => ipcRenderer.invoke(IPC_CHANNELS.HARDWARE_GET_STATE),
+  setBrightness: (percent: number) => ipcRenderer.invoke(IPC_CHANNELS.HARDWARE_SET_BRIGHTNESS, { percent }),
+  blankScreen: () => ipcRenderer.invoke(IPC_CHANNELS.HARDWARE_BLANK_SCREEN),
+  setVolume: (percent: number) => ipcRenderer.invoke(IPC_CHANNELS.HARDWARE_SET_VOLUME, { percent }),
+  setMuted: (muted: boolean) => ipcRenderer.invoke(IPC_CHANNELS.HARDWARE_SET_MUTED, { muted }),
   exportConfigBundle: (filePath?: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.CONFIG_EXPORT_BUNDLE, filePath ? { filePath } : undefined),
   importConfigBundle: (filePath?: string) =>

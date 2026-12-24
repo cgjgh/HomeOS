@@ -124,7 +124,17 @@ export function createMockHomeOsApi(
   let fullscreen = false
   let maximized = false
   let mockPassword: string | null = null
-  const updaterState: UpdaterState = { status: 'unsupported', currentVersion: '0.1.0' }
+  const updaterState: UpdaterState = {
+    status: 'unsupported',
+    currentVersion: '0.1.0',
+    canAutoInstall: false,
+    releaseUrl: 'https://github.com/cgjgh/HomeOS/releases/latest'
+  }
+  let hardwareState = {
+    brightness: { supported: true, percent: 75 as number | null },
+    volume: { supported: true, percent: 60 as number | null, muted: false },
+    blankSupported: true
+  }
   let lockState: LockScreenPublicState = {
     isEnabled: false,
     hasPassword: false,
@@ -241,6 +251,14 @@ export function createMockHomeOsApi(
           stats: computeServicesStats(DEFAULT_SERVICES_CONFIG)
         }
       }
+    })),
+    checkServicesHealth: vi.fn(async () => ({
+      ok: true as const,
+      data: Object.fromEntries(
+        currentServices.groups.flatMap((g) =>
+          g.services.map((s) => [s.id, { status: 'online' as const, latencyMs: 12, statusCode: 200, checkedAt: Date.now() }])
+        )
+      )
     })),
     showView: vi.fn(async (input) => {
       const existing = viewStates.get(input.serviceId)
@@ -447,6 +465,23 @@ export function createMockHomeOsApi(
       ok: true as const,
       data: { action, dryRun: true, message: `Simulated ${action} (dry-run test mode).` }
     })),
+    getHardwareState: vi.fn(async () => ({ ok: true as const, data: structuredClone(hardwareState) })),
+    setBrightness: vi.fn(async (percent: number) => {
+      hardwareState = { ...hardwareState, brightness: { ...hardwareState.brightness, percent } }
+      return { ok: true as const, data: structuredClone(hardwareState) }
+    }),
+    blankScreen: vi.fn(async () => ({
+      ok: true as const,
+      data: { dryRun: true, message: 'Simulated screen blank (dry-run test mode).' }
+    })),
+    setVolume: vi.fn(async (percent: number) => {
+      hardwareState = { ...hardwareState, volume: { ...hardwareState.volume, percent } }
+      return { ok: true as const, data: structuredClone(hardwareState) }
+    }),
+    setMuted: vi.fn(async (muted: boolean) => {
+      hardwareState = { ...hardwareState, volume: { ...hardwareState.volume, muted } }
+      return { ok: true as const, data: structuredClone(hardwareState) }
+    }),
     exportConfigBundle: vi.fn(async (filePath) => ({
       ok: true as const,
       data: { canceled: false, filePath: filePath ?? 'C:\\mock\\homeos-backup.json' }

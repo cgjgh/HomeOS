@@ -80,6 +80,43 @@ describe('LinuxAdapter', () => {
     await liveAdapter.powerAction('shutdown')
     expect(runner).toHaveBeenCalledWith('systemctl', ['poweroff'])
   })
+
+  it('controls backlight brightness, wpctl audio volume/mute, and wlopm screen blank', async () => {
+    const tempBacklight = fs.mkdtempSync(path.join(os.tmpdir(), 'homeos-bl-'))
+    const devDir = path.join(tempBacklight, 'rpi_backlight')
+    fs.mkdirSync(devDir, { recursive: true })
+    fs.writeFileSync(path.join(devDir, 'max_brightness'), '255', 'utf8')
+    fs.writeFileSync(path.join(devDir, 'brightness'), '128', 'utf8')
+
+    try {
+      const runner = vi.fn<CommandRunner>(async (file, args) => {
+        if (file === 'wpctl' && args[0] === 'get-volume') {
+          return { stdout: 'Volume: 0.65 [MUTED]\n', stderr: '' }
+        }
+        return { stdout: '', stderr: '' }
+      })
+      const adapter = new LinuxAdapter({ runner, dryRunPower: false, backlightBaseDir: tempBacklight })
+
+      const initial = await adapter.getHardwareState()
+      expect(initial.brightness).toEqual({ supported: true, percent: 50 })
+      expect(initial.volume).toEqual({ supported: true, percent: 65, muted: true })
+
+      await adapter.setBrightness(100)
+      expect(fs.readFileSync(path.join(devDir, 'brightness'), 'utf8')).toBe('255')
+
+      await adapter.setVolume(80)
+      expect(runner).toHaveBeenCalledWith('wpctl', ['set-volume', '@DEFAULT_AUDIO_SINK@', '0.80'])
+
+      await adapter.setMuted(false)
+      expect(runner).toHaveBeenCalledWith('wpctl', ['set-mute', '@DEFAULT_AUDIO_SINK@', '0'])
+
+      const blankRes = await adapter.blankScreen()
+      expect(blankRes.dryRun).toBe(false)
+      expect(runner).toHaveBeenCalledWith('wlopm', ['--off', '*'])
+    } finally {
+      fs.rmSync(tempBacklight, { recursive: true, force: true })
+    }
+  })
 })
 
 describe('WindowsAdapter', () => {
@@ -180,5 +217,19 @@ describe('WindowsAdapter', () => {
     const liveAdapter = new WindowsAdapter({ runner, dryRunPower: false })
     await liveAdapter.powerAction('reboot')
     expect(runner).toHaveBeenCalledWith('shutdown', ['/r', '/t', '0'])
+  })
+
+  it('supports dry-run hardware controls without invoking PowerShell', async () => {
+    const runner = vi.fn<CommandRunner>(async () => ({ stdout: '', stderr: '' }))
+    const dryAdapter = new WindowsAdapter({ runner, dryRunPower: true })
+
+    await dryAdapter.setBrightness(40)
+    await dryAdapter.setVolume(55)
+    await dryAdapter.setMuted(true)
+    const state = await dryAdapter.getHardwareState()
+    expect(state.brightness.percent).toBe(40)
+    expect(state.volume).toEqual({ supported: true, percent: 55, muted: true })
+    expect((await dryAdapter.blankScreen()).dryRun).toBe(true)
+    expect(runner).not.toHaveBeenCalled()
   })
 })

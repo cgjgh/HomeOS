@@ -20,7 +20,10 @@ describe('shared schemas', () => {
       keyboardShowOnFocus: true,
       keyboardAutoNumeric: true,
       keyboardScale: 'normal',
-      startupServiceId: null
+      startupServiceId: null,
+      enableHealthChecks: true,
+      autoCheckUpdates: true,
+      allowPrereleaseUpdates: false
     })
   })
 

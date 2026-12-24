@@ -29,9 +29,11 @@ if ! id -u homeos >/dev/null 2>&1; then
   useradd -m -s /usr/sbin/nologin -G video,input,render,netdev homeos
 fi
 
-echo "[4/5] Installing Polkit rules and systemd unit..."
+echo "[4/5] Installing Polkit rules, backlight udev rule, and systemd unit..."
 install -m 0644 "${SCRIPT_DIR}/50-homeos-kiosk.rules" /etc/polkit-1/rules.d/50-homeos-kiosk.rules
+install -m 0644 "${SCRIPT_DIR}/99-homeos-backlight.rules" /etc/udev/rules.d/99-homeos-backlight.rules
 install -m 0644 "${SCRIPT_DIR}/homeos-kiosk.service" /etc/systemd/system/homeos-kiosk.service
+udevadm control --reload-rules >/dev/null 2>&1 || true
 
 echo "[5/5] Enabling homeos-kiosk.service..."
 systemctl daemon-reload

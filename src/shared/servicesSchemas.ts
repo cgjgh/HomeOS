@@ -46,7 +46,8 @@ export const ServiceInputSchema = z.object({
     .min(0.5)
     .max(2.0)
     .default(1)
-    .transform((n) => Number(n.toFixed(2)))
+    .transform((n) => Number(n.toFixed(2))),
+  refreshIntervalSec: z.number().int().min(0).max(86_400).default(0)
 })
 
 export const ServiceGroupInputSchema = z.object({
@@ -64,6 +65,7 @@ export interface Service {
   description: string
   pinned: boolean
   zoomFactor: number
+  refreshIntervalSec: number
 }
 
 export interface ServiceGroup {
@@ -90,6 +92,7 @@ type RawServicesConfig = {
       description: string
       pinned: boolean
       zoomFactor: number
+      refreshIntervalSec: number
     }>
   }>
 }
@@ -143,7 +146,8 @@ export function normalizeServicesConfig(raw: RawServicesConfig): ServicesConfig 
         icon: normalizeIconName(service.icon),
         description: service.description,
         pinned: service.pinned,
-        zoomFactor: service.zoomFactor
+        zoomFactor: service.zoomFactor,
+        refreshIntervalSec: service.refreshIntervalSec
       }
     })
 
@@ -282,6 +286,17 @@ export interface ServicesImportFileResult {
   rawYaml?: string
   validation?: ServicesValidationResult
 }
+
+export type ServiceHealthStatus = 'online' | 'offline' | 'unknown'
+
+export interface ServiceHealthEntry {
+  status: ServiceHealthStatus
+  latencyMs?: number
+  statusCode?: number
+  checkedAt: number
+}
+
+export type ServiceHealthMap = Record<string, ServiceHealthEntry>
 
 export function computeServicesStats(config: ServicesConfig): ServicesStats {
   const totalGroups = config.groups.length

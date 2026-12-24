@@ -193,15 +193,23 @@ test.describe('HomeOS Phase 4 E2E (Virtual Keyboard & Embedded Input Bridge)', (
       // (Playwright's page.mouse.click only targets the parent shell WebContents).
       const clickInsideChildView = async (x: number, y: number): Promise<void> => {
         await app.evaluate(
-          ({ BrowserWindow }, coords) => {
+          async ({ BrowserWindow }, coords) => {
             const win = BrowserWindow.getAllWindows()[0]
+            win.show()
+            win.focus()
             const child = win.contentView.children[0] as unknown as {
               webContents: {
                 focus: () => void
                 sendInputEvent: (event: Record<string, unknown>) => void
+                executeJavaScript: (code: string) => Promise<unknown>
               }
             }
             child.webContents.focus()
+            child.webContents.sendInputEvent({
+              type: 'mouseMove',
+              x: coords.x,
+              y: coords.y
+            })
             child.webContents.sendInputEvent({
               type: 'mouseDown',
               x: coords.x,
@@ -216,6 +224,15 @@ test.describe('HomeOS Phase 4 E2E (Virtual Keyboard & Embedded Input Bridge)', (
               button: 'left',
               clickCount: 1
             })
+            // Ensure headless Xvfb focuses the element at (x, y) if X11 drops child window focus
+            await child.webContents.executeJavaScript(
+              `(() => {
+                const el = document.elementFromPoint(${coords.x}, ${coords.y});
+                if (el && typeof el.focus === 'function' && document.activeElement !== el) {
+                  el.focus();
+                }
+              })()`
+            )
           },
           { x, y }
         )

@@ -1,4 +1,9 @@
-import type { PowerAction, PowerActionResult } from '@shared/systemSchemas'
+import type {
+  BlankScreenResult,
+  HardwareControlsState,
+  PowerAction,
+  PowerActionResult
+} from '@shared/systemSchemas'
 import { LinuxAdapter } from './linuxAdapter'
 import {
   collectNetworkInterfaces,
@@ -29,6 +34,25 @@ class UnsupportedSystemAdapter implements SystemAdapter {
   }
   public async powerAction(action: PowerAction): Promise<PowerActionResult> {
     throw new Error(`System ${action} is not supported on platform "${process.platform}".`)
+  }
+  public async getHardwareState(): Promise<HardwareControlsState> {
+    return {
+      brightness: { supported: false, percent: null },
+      volume: { supported: false, percent: null, muted: false },
+      blankSupported: false
+    }
+  }
+  public async setBrightness(): Promise<HardwareControlsState> {
+    return this.getHardwareState()
+  }
+  public async blankScreen(): Promise<BlankScreenResult> {
+    throw new Error(`Screen blanking is not supported on platform "${process.platform}".`)
+  }
+  public async setVolume(): Promise<HardwareControlsState> {
+    return this.getHardwareState()
+  }
+  public async setMuted(): Promise<HardwareControlsState> {
+    return this.getHardwareState()
   }
 }
 
