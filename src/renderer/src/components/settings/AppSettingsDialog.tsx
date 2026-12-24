@@ -798,6 +798,9 @@ export function AppSettingsDialog(): React.JSX.Element {
                       <span>Electron: {diagnostics.electronVersion}</span>
                       <span>Chromium: {diagnostics.chromeVersion}</span>
                       <span>Node: {diagnostics.nodeVersion}</span>
+                      <span>
+                        Platform: {diagnostics.appInfo.platform} / {diagnostics.appInfo.arch}
+                      </span>
                       <span>Memory RSS: {diagnostics.memoryUsageMb.rss} MB</span>
                       <span>Warm Views: {diagnostics.warmViewCount}</span>
                       <span className="truncate" title={diagnostics.logFilePath}>

@@ -119,6 +119,7 @@ describe('AppSettingsDialog', () => {
     await user.click(screen.getByRole('button', { name: 'View Diagnostics' }))
     const diag = await screen.findByTestId('diagnostics-panel')
     expect(diag).toHaveTextContent('Electron: 35.1.0')
+    expect(diag).toHaveTextContent('Platform: win32 / x64')
     expect(diag).toHaveTextContent('HomeOS v0.1.0 starting')
 
     await user.click(screen.getByRole('button', { name: 'Export Backup' }))

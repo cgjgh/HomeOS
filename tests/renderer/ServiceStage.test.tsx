@@ -185,6 +185,7 @@ describe('ServiceStage', () => {
     await waitFor(() => expect(screen.getAllByTestId('service-card')).toHaveLength(6))
     await user.click(screen.getByRole('button', { name: 'Open Plex' }))
     await screen.findByTestId('service-toolbar')
+    expect(screen.queryByTestId('pool-status-badge')).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Zoom in' }))
     await waitFor(() => {

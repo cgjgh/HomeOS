@@ -196,9 +196,6 @@ export function Sidebar(): React.JSX.Element {
             style={{ color: 'var(--text-muted)' }}
           >
             <span>v{appInfo.version}</span>
-            <span>
-              {appInfo.platform} / {appInfo.arch}
-            </span>
           </div>
         )}
       </div>

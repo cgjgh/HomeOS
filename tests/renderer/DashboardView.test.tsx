@@ -53,6 +53,7 @@ describe('DashboardView', () => {
     await waitFor(() => {
       expect(screen.getAllByTestId('service-health-dot')).toHaveLength(6)
     })
+    expect(screen.queryByText('Hardened sandbox')).not.toBeInTheDocument()
   })
 
   it('filters cards live via search and supports clear search', async () => {

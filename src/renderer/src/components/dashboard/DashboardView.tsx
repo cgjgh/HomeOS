@@ -9,7 +9,6 @@ import { SystemStatsStrip } from '@/components/system/SystemStatsStrip'
 import { WeatherWidget } from '@/components/weather/WeatherWidget'
 
 export function DashboardView(): React.JSX.Element {
-  const appInfo = useAppStore((s) => s.appInfo)
   const enableHealthChecks = useAppStore((s) => s.settings.enableHealthChecks)
   const searchQuery = useAppStore((s) => s.searchQuery)
   const setSearchQuery = useAppStore((s) => s.setSearchQuery)
@@ -108,33 +107,6 @@ export function DashboardView(): React.JSX.Element {
           </div>
         </div>
       )}
-
-      <div className="flex flex-wrap items-center gap-2 text-xs">
-        <span
-          className="wallpaper-glass inline-flex items-center gap-1.5 rounded-full border px-3 py-1"
-          style={{
-            backgroundColor: 'var(--bg-surface)',
-            borderColor: 'var(--border-subtle)',
-            color: 'var(--text-secondary)'
-          }}
-        >
-          <Icon icon="lucide:shield-check" className="h-3.5 w-3.5 text-emerald-400" />
-          Hardened sandbox
-        </span>
-        {appInfo && (
-          <span
-            className="wallpaper-glass inline-flex items-center gap-1.5 rounded-full border px-3 py-1"
-            style={{
-              backgroundColor: 'var(--bg-surface)',
-              borderColor: 'var(--border-subtle)',
-              color: 'var(--text-secondary)'
-            }}
-          >
-            <Icon icon="lucide:cpu" className="h-3.5 w-3.5" style={{ color: 'var(--accent)' }} />
-            {appInfo.platform} / {appInfo.arch}
-          </span>
-        )}
-      </div>
 
       <SystemStatsStrip />
 

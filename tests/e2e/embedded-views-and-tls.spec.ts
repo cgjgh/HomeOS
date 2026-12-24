@@ -155,7 +155,12 @@ test.describe('Embedded WebContentsView, LRU Pool & Scoped TLS', () => {
       const page = await app.firstWindow()
       await page.getByRole('button', { name: 'Open Local App' }).click()
       await expect(page.getByTestId('service-toolbar')).toBeVisible()
-      await expect(page.getByTestId('pool-status-badge')).toHaveText('Warm: 1/4')
+      await expect
+        .poll(async () => {
+          const pool = await page.evaluate(() => (globalThis as unknown as { homeos: HomeOsApi }).homeos.getViewPoolStatus())
+          return pool.ok ? `${pool.data.warmServiceIds.length}/${pool.data.maxWarmViews}` : ''
+        })
+        .toBe('1/4')
 
       await expect
         .poll(async () => {
@@ -242,13 +247,28 @@ test.describe('Embedded WebContentsView, LRU Pool & Scoped TLS', () => {
       const pinned = page.getByTestId('pinned-services-section')
 
       await pinned.getByRole('button', { name: 'Service One' }).click()
-      await expect(page.getByTestId('pool-status-badge')).toHaveText('Warm: 1/2')
+      await expect
+        .poll(async () => {
+          const pool = await page.evaluate(() => (globalThis as unknown as { homeos: HomeOsApi }).homeos.getViewPoolStatus())
+          return pool.ok ? `${pool.data.activeServiceId}:${pool.data.warmServiceIds.length}/${pool.data.maxWarmViews}` : ''
+        })
+        .toBe('svc-1:1/2')
 
       await pinned.getByRole('button', { name: 'Service Two' }).click()
-      await expect(page.getByTestId('pool-status-badge')).toHaveText('Warm: 2/2')
+      await expect
+        .poll(async () => {
+          const pool = await page.evaluate(() => (globalThis as unknown as { homeos: HomeOsApi }).homeos.getViewPoolStatus())
+          return pool.ok ? `${pool.data.activeServiceId}:${pool.data.warmServiceIds.length}/${pool.data.maxWarmViews}` : ''
+        })
+        .toBe('svc-2:2/2')
 
       await pinned.getByRole('button', { name: 'Service Three' }).click()
-      await expect(page.getByTestId('pool-status-badge')).toHaveText('Warm: 2/2')
+      await expect
+        .poll(async () => {
+          const pool = await page.evaluate(() => (globalThis as unknown as { homeos: HomeOsApi }).homeos.getViewPoolStatus())
+          return pool.ok ? `${pool.data.activeServiceId}:${pool.data.warmServiceIds.length}/${pool.data.maxWarmViews}` : ''
+        })
+        .toBe('svc-3:2/2')
 
       const pool = await page.evaluate(() => (globalThis as unknown as { homeos: HomeOsApi }).homeos.getViewPoolStatus())
       expect(pool.ok).toBe(true)

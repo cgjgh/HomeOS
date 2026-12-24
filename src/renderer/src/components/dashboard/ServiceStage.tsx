@@ -33,7 +33,6 @@ export function ServiceStage(): React.JSX.Element {
   const setServiceZoom = useServicesStore((s) => s.setServiceZoom)
 
   const viewStates = useViewStore((s) => s.viewStates)
-  const poolStatus = useViewStore((s) => s.poolStatus)
   const trustedHosts = useViewStore((s) => s.trustedHosts)
   const showView = useViewStore((s) => s.showView)
   const hideViews = useViewStore((s) => s.hideViews)
@@ -295,18 +294,6 @@ export function ServiceStage(): React.JSX.Element {
           >
             <Icon icon="lucide:maximize-2" className="h-4 w-4" />
           </button>
-
-          <span
-            data-testid="pool-status-badge"
-            className="hidden rounded-lg border px-2.5 py-1.5 text-[11px] font-medium xl:inline-flex"
-            style={{
-              backgroundColor: 'var(--bg-elevated)',
-              borderColor: 'var(--border-subtle)',
-              color: 'var(--text-secondary)'
-            }}
-          >
-            Warm: {poolStatus.warmServiceIds.length}/{poolStatus.maxWarmViews}
-          </span>
 
           {refreshIntervalSec >= 10 && (
             <span
