@@ -46,5 +46,5 @@ nsis:
   allowToChangeInstallationDirectory: true
 publish:
   - provider: github
-    owner: homeos
+    owner: cgjgh
     repo: HomeOS
