@@ -31,6 +31,8 @@ export interface WeatherStoreState extends WeatherPublicState {
   clearError: () => void
 }
 
+let latestSearchRequestId = 0
+
 function pickPublicState(state: WeatherPublicState): WeatherPublicState {
   return {
     enabled: state.enabled,
@@ -118,9 +120,13 @@ export const useWeatherStore = create<WeatherStoreState>((set, get) => ({
   },
 
   searchLocations: async (query) => {
+    const requestId = ++latestSearchRequestId
     set({ searching: true, error: null })
     try {
       const result = await getHomeOsApi().searchWeatherLocations(query)
+      if (requestId !== latestSearchRequestId) {
+        return []
+      }
       if (!result.ok) {
         set({ searching: false, searchResults: [], error: result.error.message })
         return []
@@ -128,6 +134,9 @@ export const useWeatherStore = create<WeatherStoreState>((set, get) => ({
       set({ searching: false, searchResults: result.data, error: null })
       return result.data
     } catch (error) {
+      if (requestId !== latestSearchRequestId) {
+        return []
+      }
       set({
         searching: false,
         searchResults: [],
@@ -137,7 +146,10 @@ export const useWeatherStore = create<WeatherStoreState>((set, get) => ({
     }
   },
 
-  clearSearchResults: () => set({ searchResults: [] }),
+  clearSearchResults: () => {
+    latestSearchRequestId += 1
+    set({ searchResults: [], searching: false })
+  },
 
   detectLocation: async () => {
     set({ detecting: true, error: null })
@@ -159,9 +171,10 @@ export const useWeatherStore = create<WeatherStoreState>((set, get) => ({
   },
 
   selectLocation: async (location) => {
+    get().clearSearchResults()
     const saved = await get().updateConfig({ enabled: true, location })
     if (!saved) return false
-    set({ searchResults: [] })
+    get().clearSearchResults()
     return get().refresh()
   },
 

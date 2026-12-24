@@ -86,6 +86,8 @@ export interface SettingsDialogShellProps {
    * Return false to keep it open, e.g. after the user declines to discard changes.
    */
   onBeforeClose?: () => boolean | Promise<boolean>
+  /** Optional Radix Escape handler (e.g. dismiss a dropdown before closing the dialog). */
+  onEscapeKeyDown?: (event: KeyboardEvent) => void
   /** Extra header content rendered before the close button (e.g. status chip). */
   headerExtra?: ReactNode
   footer?: ReactNode
@@ -107,6 +109,7 @@ export function SettingsDialogShell({
   fixedHeight = false,
   withKeyboard = false,
   onBeforeClose,
+  onEscapeKeyDown,
   headerExtra,
   footer,
   scrollBody = true,
@@ -150,6 +153,7 @@ export function SettingsDialogShell({
         <Dialog.Overlay className="app-no-drag fixed inset-0 z-40 bg-black/60 backdrop-blur-xs" />
         <Dialog.Content
           data-testid={testId}
+          onEscapeKeyDown={onEscapeKeyDown}
           {...keepOpenForVirtualKeyboard}
           className={cn(
             'app-no-drag fixed left-1/2 z-50 flex -translate-x-1/2 flex-col overflow-hidden rounded-2xl border shadow-2xl outline-none',

@@ -77,6 +77,10 @@ const MANUAL_FIELD_IDS: Record<keyof ManualErrors, string> = {
   lon: 'weather-manual-lon'
 }
 
+const SEARCH_DEBOUNCE_MS = 250
+const SEARCH_RESULTS_ID = 'weather-search-results'
+const searchOptionId = (index: number): string => `weather-search-option-${index}`
+
 export function WeatherDialog(): React.JSX.Element {
   const open = useAppStore((s) => s.activeDialog === 'weather-settings')
 
@@ -106,6 +110,8 @@ export function WeatherDialog(): React.JSX.Element {
   const [tab, setTab] = useState<DialogTab>('settings')
   const [searchQuery, setSearchQuery] = useState('')
   const [searchError, setSearchError] = useState<string | null>(null)
+  const [activeResultIndex, setActiveResultIndex] = useState(-1)
+  const [lastCompletedQuery, setLastCompletedQuery] = useState<string | null>(null)
   const [manualName, setManualName] = useState('')
   const [manualLat, setManualLat] = useState('')
   const [manualLon, setManualLon] = useState('')
@@ -113,10 +119,23 @@ export function WeatherDialog(): React.JSX.Element {
   const [savingManual, setSavingManual] = useState(false)
   const [status, setStatus] = useState<StatusMessage>(null)
   const wasOpenRef = useRef(false)
+  const debounceTimerRef = useRef<number | null>(null)
+  const lastSearchedQueryRef = useRef('')
+  const latestTrimmedQueryRef = useRef('')
+
+  const clearDebounceTimer = (): void => {
+    if (debounceTimerRef.current !== null) {
+      window.clearTimeout(debounceTimerRef.current)
+      debounceTimerRef.current = null
+    }
+  }
 
   useEffect(() => {
     if (open && !wasOpenRef.current) {
       const state = useWeatherStore.getState()
+      clearDebounceTimer()
+      lastSearchedQueryRef.current = ''
+      latestTrimmedQueryRef.current = ''
       setTab(state.location && state.lastSnapshot ? 'forecast' : 'settings')
       setManualName(state.location?.name ?? '')
       setManualLat(state.location ? String(state.location.latitude) : '')
@@ -124,12 +143,49 @@ export function WeatherDialog(): React.JSX.Element {
       setManualErrors({})
       setSearchQuery('')
       setSearchError(null)
+      setActiveResultIndex(-1)
+      setLastCompletedQuery(null)
       setStatus(null)
       clearSearchResults()
       clearError()
     }
     wasOpenRef.current = open
   }, [open, clearSearchResults, clearError])
+
+  useEffect(() => {
+    clearDebounceTimer()
+    if (!open || tab !== 'settings') {
+      return () => clearDebounceTimer()
+    }
+
+    const trimmed = searchQuery.trim()
+    latestTrimmedQueryRef.current = trimmed
+    if (trimmed.length < 2) {
+      lastSearchedQueryRef.current = ''
+      setLastCompletedQuery(null)
+      setActiveResultIndex(-1)
+      clearSearchResults()
+      return () => clearDebounceTimer()
+    }
+
+    if (trimmed === lastSearchedQueryRef.current) {
+      return () => clearDebounceTimer()
+    }
+
+    debounceTimerRef.current = window.setTimeout(async () => {
+      debounceTimerRef.current = null
+      lastSearchedQueryRef.current = trimmed
+      setSearchError(null)
+      clearError()
+      setActiveResultIndex(-1)
+      await searchLocations(trimmed)
+      if (latestTrimmedQueryRef.current === trimmed && !useWeatherStore.getState().error) {
+        setLastCompletedQuery(trimmed)
+      }
+    }, SEARCH_DEBOUNCE_MS)
+
+    return () => clearDebounceTimer()
+  }, [open, tab, searchQuery, searchLocations, clearSearchResults, clearError])
 
   const resetFeedback = (): void => {
     setStatus(null)
@@ -138,6 +194,7 @@ export function WeatherDialog(): React.JSX.Element {
 
   const handleSearch = async (e: React.FormEvent): Promise<void> => {
     e.preventDefault()
+    clearDebounceTimer()
     resetFeedback()
     const trimmed = searchQuery.trim()
     if (trimmed.length < 2) {
@@ -146,13 +203,20 @@ export function WeatherDialog(): React.JSX.Element {
       return
     }
     setSearchError(null)
+    lastSearchedQueryRef.current = trimmed
+    latestTrimmedQueryRef.current = trimmed
+    setActiveResultIndex(-1)
     const results = await searchLocations(trimmed)
-    if (results.length === 0 && !useWeatherStore.getState().error) {
-      setStatus({ type: 'info', message: `No locations found for "${trimmed}".` })
+    if (latestTrimmedQueryRef.current === trimmed && !useWeatherStore.getState().error) {
+      setLastCompletedQuery(trimmed)
+      if (results.length === 0) {
+        setStatus({ type: 'info', message: `No locations found for "${trimmed}".` })
+      }
     }
   }
 
   const handleSelectResult = async (selected: WeatherLocation): Promise<void> => {
+    clearDebounceTimer()
     resetFeedback()
     setManualErrors({})
     setManualName(selected.name)
@@ -160,10 +224,61 @@ export function WeatherDialog(): React.JSX.Element {
     setManualLon(String(selected.longitude))
     const ok = await selectLocation(selected)
     if (ok) {
+      clearDebounceTimer()
+      lastSearchedQueryRef.current = ''
+      latestTrimmedQueryRef.current = ''
       clearSearchResults()
       setSearchQuery('')
+      setActiveResultIndex(-1)
+      setLastCompletedQuery(null)
       setStatus({ type: 'success', message: `Weather updated for ${formatWeatherLocationLabel(selected)}.` })
       setTab('forecast')
+    }
+  }
+
+  const trimmedSearchQuery = searchQuery.trim()
+  const showEmptyState =
+    searchResults.length === 0 &&
+    !searching &&
+    trimmedSearchQuery.length >= 2 &&
+    lastCompletedQuery === trimmedSearchQuery &&
+    !storeError
+
+  const dismissSuggestions = (): void => {
+    clearDebounceTimer()
+    clearSearchResults()
+    setActiveResultIndex(-1)
+    setLastCompletedQuery(null)
+  }
+
+  const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>): void => {
+    if (e.key === 'ArrowDown') {
+      if (searchResults.length === 0) return
+      e.preventDefault()
+      setActiveResultIndex((prev) => {
+        const next = (prev + 1) % searchResults.length
+        document.getElementById(searchOptionId(next))?.scrollIntoView?.({ block: 'nearest' })
+        return next
+      })
+      return
+    }
+
+    if (e.key === 'ArrowUp') {
+      if (searchResults.length === 0) return
+      e.preventDefault()
+      setActiveResultIndex((prev) => {
+        const next = prev <= 0 ? searchResults.length - 1 : prev - 1
+        document.getElementById(searchOptionId(next))?.scrollIntoView?.({ block: 'nearest' })
+        return next
+      })
+      return
+    }
+
+    if (e.key === 'Enter') {
+      if (activeResultIndex >= 0 && activeResultIndex < searchResults.length) {
+        e.preventDefault()
+        void handleSelectResult(searchResults[activeResultIndex])
+      }
     }
   }
 
@@ -220,6 +335,12 @@ export function WeatherDialog(): React.JSX.Element {
       fixedHeight
       withKeyboard
       scrollBody={false}
+      onEscapeKeyDown={(e) => {
+        if (tab === 'settings' && (searchResults.length > 0 || showEmptyState)) {
+          e.preventDefault()
+          dismissSuggestions()
+        }
+      }}
     >
       <div className="shrink-0 border-b px-5 py-3" style={{ borderColor: 'var(--border-subtle)' }}>
         <Tabs tabs={TABS} value={tab} onChange={setTab} idPrefix={TAB_PREFIX} ariaLabel="Weather sections" />
@@ -282,15 +403,34 @@ export function WeatherDialog(): React.JSX.Element {
               )}
 
               <form noValidate onSubmit={(e) => void handleSearch(e)} className="flex items-start gap-2">
-                <Field id="weather-search" label="Search city or location" error={searchError} className="flex-1">
+                <Field
+                  id="weather-search"
+                  label="Search city or location"
+                  hint="Start typing a city or place name — suggestions appear automatically."
+                  error={searchError}
+                  className="flex-1"
+                >
                   <input
                     type="search"
-                    {...fieldA11y('weather-search', { error: searchError })}
+                    autoComplete="off"
+                    role="combobox"
+                    aria-autocomplete="list"
+                    aria-expanded={searchResults.length > 0}
+                    aria-controls={SEARCH_RESULTS_ID}
+                    aria-activedescendant={
+                      activeResultIndex >= 0 && activeResultIndex < searchResults.length
+                        ? searchOptionId(activeResultIndex)
+                        : undefined
+                    }
+                    {...fieldA11y('weather-search', { error: searchError, hint: true })}
                     value={searchQuery}
                     onChange={(e) => {
                       setSearchQuery(e.target.value)
                       if (searchError) setSearchError(null)
+                      if (status?.type === 'info') setStatus(null)
+                      setActiveResultIndex(-1)
                     }}
+                    onKeyDown={handleSearchKeyDown}
                     placeholder="e.g. Denver, Tokyo"
                     className="settings-field"
                   />
@@ -300,27 +440,62 @@ export function WeatherDialog(): React.JSX.Element {
                 </Button>
               </form>
 
-              {searchResults.length > 0 && (
+              {searchResults.length > 0 ? (
                 <ul
+                  id={SEARCH_RESULTS_ID}
                   data-testid="weather-search-results"
+                  role="listbox"
                   aria-label="Search results"
                   className="settings-card flex max-h-64 flex-col divide-y divide-[var(--border-subtle)] overflow-y-auto"
                 >
-                  {searchResults.map((result, idx) => (
-                    <li key={`${result.latitude}-${result.longitude}-${idx}`}>
-                      <button
-                        type="button"
-                        onClick={() => void handleSelectResult(result)}
-                        className="settings-row-button flex min-h-14 w-full cursor-pointer items-center justify-between gap-3 px-4 py-2 text-left text-sm"
+                  {searchResults.map((result, idx) => {
+                    const isActive = idx === activeResultIndex
+                    return (
+                      <li
+                        key={`${result.latitude}-${result.longitude}-${idx}`}
+                        id={searchOptionId(idx)}
+                        role="option"
+                        aria-selected={isActive}
+                        data-active={isActive ? 'true' : undefined}
                       >
-                        <span className="truncate font-medium">{formatWeatherLocationLabel(result)}</span>
-                        <span className="shrink-0 text-xs tabular-nums" style={{ color: 'var(--text-muted)' }}>
-                          {result.latitude.toFixed(2)}, {result.longitude.toFixed(2)}
-                        </span>
-                      </button>
-                    </li>
-                  ))}
+                        <button
+                          type="button"
+                          onMouseEnter={() => setActiveResultIndex(idx)}
+                          onClick={() => void handleSelectResult(result)}
+                          style={isActive ? { backgroundColor: 'var(--accent-soft)' } : undefined}
+                          className="settings-row-button flex min-h-14 w-full cursor-pointer items-center justify-between gap-3 px-4 py-2 text-left text-sm"
+                        >
+                          <span className="truncate font-medium">{formatWeatherLocationLabel(result)}</span>
+                          <span className="shrink-0 text-xs tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                            {result.latitude.toFixed(2)}, {result.longitude.toFixed(2)}
+                          </span>
+                        </button>
+                      </li>
+                    )
+                  })}
                 </ul>
+              ) : (
+                trimmedSearchQuery.length >= 2 &&
+                (searching ? (
+                  <div
+                    data-testid="weather-search-loading"
+                    className="settings-card flex min-h-12 items-center gap-2 px-4 py-2.5 text-sm"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    <Icon icon="lucide:loader-circle" className="h-4 w-4 animate-spin shrink-0" aria-hidden />
+                    <span>Searching locations…</span>
+                  </div>
+                ) : (
+                  showEmptyState && (
+                    <div
+                      data-testid="weather-search-empty"
+                      className="settings-card flex min-h-12 items-center px-4 py-2.5 text-sm"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      No locations found for &quot;{trimmedSearchQuery}&quot;.
+                    </div>
+                  )
+                ))
               )}
 
               <form

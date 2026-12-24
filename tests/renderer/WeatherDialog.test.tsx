@@ -1,8 +1,8 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_APP_SETTINGS } from '@shared/schemas'
-import { DEFAULT_WEATHER_CONFIG } from '@shared/weatherSchemas'
+import { DEFAULT_WEATHER_CONFIG, type WeatherLocation } from '@shared/weatherSchemas'
 import { App } from '@/App'
 import { useAppStore } from '@/stores/useAppStore'
 import { useLockStore } from '@/stores/useLockStore'
@@ -118,5 +118,138 @@ describe('WeatherDialog & Shell Integration', () => {
       expect(api.detectWeatherLocation).toHaveBeenCalledTimes(1)
       expect(within(dialog).getByTestId('weather-dialog-temp')).toHaveTextContent('10°C')
     })
+  })
+
+  it('autofills location suggestions after debounced typing without clicking Search', async () => {
+    const api = createMockHomeOsApi()
+    const user = userEvent.setup()
+    render(<App />)
+
+    await user.click(await screen.findByRole('button', { name: 'Set Up Weather' }))
+    const dialog = await screen.findByTestId('weather-dialog')
+    const input = within(dialog).getByLabelText('Search city or location')
+
+    // Single character should not trigger search
+    await user.type(input, 'D')
+    await new Promise((resolve) => setTimeout(resolve, 350))
+    expect(api.searchWeatherLocations).not.toHaveBeenCalled()
+
+    // Continuing to type triggers debounced search automatically
+    await user.type(input, 'enver')
+    const results = await within(dialog).findByTestId('weather-search-results')
+    expect(api.searchWeatherLocations).toHaveBeenCalledWith('Denver')
+
+    await user.click(within(results).getByRole('button', { name: /Denver, Colorado, US/i }))
+    expect(await within(dialog).findByTestId('weather-dialog-temp')).toHaveTextContent('10°C')
+  })
+
+  it('supports keyboard navigation, Escape dismissal without closing dialog, and Enter selection', async () => {
+    createMockHomeOsApi()
+    const user = userEvent.setup()
+    render(<App />)
+
+    await user.click(await screen.findByRole('button', { name: 'Set Up Weather' }))
+    const dialog = await screen.findByTestId('weather-dialog')
+    const input = within(dialog).getByLabelText('Search city or location')
+
+    await user.type(input, 'Colorado')
+    const results = await within(dialog).findByTestId('weather-search-results')
+    const options = within(results).getAllByRole('option')
+    expect(options).toHaveLength(2)
+
+    await user.keyboard('{ArrowDown}{ArrowDown}')
+    expect(input).toHaveAttribute('aria-activedescendant', options[1].id)
+    expect(options[1]).toHaveAttribute('aria-selected', 'true')
+    expect(options[0]).toHaveAttribute('aria-selected', 'false')
+
+    // Escape dismisses suggestions without closing the dialog
+    await user.keyboard('{Escape}')
+    expect(within(dialog).queryByTestId('weather-search-results')).not.toBeInTheDocument()
+    expect(screen.getByTestId('weather-dialog')).toBeInTheDocument()
+
+    // Typing a new query, ArrowDown + Enter selects Boulder
+    await user.clear(input)
+    await user.type(input, 'Boulder')
+    await within(dialog).findByTestId('weather-search-results')
+    await user.keyboard('{ArrowDown}{Enter}')
+
+    expect(await within(dialog).findByTestId('weather-dialog-temp')).toHaveTextContent('10°C')
+    expect(screen.getByTestId('topbar-weather-chip')).toHaveTextContent('10°C')
+  })
+
+  it('shows empty state for unmatched queries and ignores stale out-of-order search responses', async () => {
+    const api = createMockHomeOsApi()
+    const user = userEvent.setup()
+    render(<App />)
+
+    await user.click(await screen.findByRole('button', { name: 'Set Up Weather' }))
+    const dialog = await screen.findByTestId('weather-dialog')
+    const input = within(dialog).getByLabelText('Search city or location')
+
+    await user.type(input, 'Atlantis')
+    const empty = await within(dialog).findByTestId('weather-search-empty')
+    expect(empty).toHaveTextContent('No locations found for "Atlantis".')
+
+    // Store-level stale response protection
+    let resolveFirst!: (value: { ok: true; data: WeatherLocation[] }) => void
+    let resolveSecond!: (value: { ok: true; data: WeatherLocation[] }) => void
+    const denver: WeatherLocation = {
+      name: 'Denver',
+      region: 'Colorado',
+      country: 'United States',
+      countryCode: 'US',
+      latitude: 39.7392,
+      longitude: -104.9903,
+      timezone: 'America/Denver'
+    }
+    const boulder: WeatherLocation = {
+      name: 'Boulder',
+      region: 'Colorado',
+      country: 'United States',
+      countryCode: 'US',
+      latitude: 40.015,
+      longitude: -105.2705,
+      timezone: 'America/Denver'
+    }
+
+    vi.mocked(api.searchWeatherLocations)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveFirst = resolve
+          })
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveSecond = resolve
+          })
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveFirst = resolve
+          })
+      )
+
+    const p1 = useWeatherStore.getState().searchLocations('De')
+    const p2 = useWeatherStore.getState().searchLocations('Bo')
+
+    resolveSecond({ ok: true, data: [boulder] })
+    await p2
+    expect(useWeatherStore.getState().searchResults).toEqual([boulder])
+
+    // Resolving the older request afterward must not overwrite newer results
+    resolveFirst({ ok: true, data: [denver] })
+    await p1
+    expect(useWeatherStore.getState().searchResults).toEqual([boulder])
+
+    // clearSearchResults invalidates an in-flight request
+    const p3 = useWeatherStore.getState().searchLocations('De')
+    useWeatherStore.getState().clearSearchResults()
+    resolveFirst({ ok: true, data: [denver] })
+    await p3
+    expect(useWeatherStore.getState().searchResults).toEqual([])
+    expect(useWeatherStore.getState().searching).toBe(false)
   })
 })
