@@ -1,0 +1,148 @@
+import { Icon } from '@iconify/react'
+import { cn } from '@/lib/cn'
+import { useClock } from '@/hooks/useClock'
+import { resolveTheme, useAppStore } from '@/stores/useAppStore'
+
+export function TopBar(): React.JSX.Element {
+  const { time, date } = useClock()
+  const settings = useAppStore((s) => s.settings)
+  const searchQuery = useAppStore((s) => s.searchQuery)
+  const isFullscreen = useAppStore((s) => s.isFullscreen)
+  const requiresRestart = useAppStore((s) => s.requiresRestart)
+  const toggleSidebar = useAppStore((s) => s.toggleSidebar)
+  const toggleTheme = useAppStore((s) => s.toggleTheme)
+  const toggleFullscreen = useAppStore((s) => s.toggleFullscreen)
+  const setSearchQuery = useAppStore((s) => s.setSearchQuery)
+  const openDialog = useAppStore((s) => s.openDialog)
+
+  const effectiveTheme = resolveTheme(settings.theme)
+
+  const handleReload = (): void => {
+    void window.homeos?.reload()
+  }
+
+  return (
+    <header
+      className="flex h-16 shrink-0 items-center justify-between gap-3 border-b px-3"
+      style={{
+        backgroundColor: 'var(--bg-surface)',
+        borderColor: 'var(--border-subtle)'
+      }}
+    >
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => void toggleSidebar()}
+          aria-label="Toggle sidebar"
+          className="touch-target flex cursor-pointer items-center justify-center rounded-lg border border-transparent transition-colors hover:bg-[var(--bg-hover)]"
+        >
+          <Icon icon="lucide:panel-left" className="h-5 w-5" />
+        </button>
+
+        <div className="flex items-center gap-2 px-1">
+          <div
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-sm font-bold text-white"
+            style={{ backgroundColor: 'var(--accent)' }}
+          >
+            H
+          </div>
+          <div className="hidden sm:block">
+            <div className="text-sm leading-tight font-semibold">HomeOS</div>
+            <div className="text-xs leading-tight" style={{ color: 'var(--text-muted)' }}>
+              Dashboard
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="flex max-w-md flex-1 items-center">
+        <div
+          className="flex w-full items-center gap-2 rounded-xl border px-3"
+          style={{
+            backgroundColor: 'var(--bg-elevated)',
+            borderColor: 'var(--border-subtle)'
+          }}
+        >
+          <Icon icon="lucide:search" className="h-4 w-4 shrink-0" style={{ color: 'var(--text-muted)' }} />
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search services..."
+            aria-label="Search services"
+            className="h-10 w-full bg-transparent text-sm outline-none placeholder:text-[var(--text-muted)]"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              aria-label="Clear search"
+              className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md hover:bg-[var(--bg-hover)]"
+            >
+              <Icon icon="lucide:x" className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="flex items-center gap-1.5">
+        {requiresRestart && (
+          <button
+            type="button"
+            onClick={() => openDialog('app-settings')}
+            className="flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 text-xs font-medium text-amber-400 hover:bg-amber-500/25"
+          >
+            <Icon icon="lucide:rotate-ccw" className="h-3.5 w-3.5" />
+            <span className="hidden md:inline">Restart required</span>
+          </button>
+        )}
+
+        <div
+          className="mr-1 hidden flex-col items-end pr-2 text-right sm:flex"
+          style={{ borderRight: '1px solid var(--border-subtle)' }}
+          data-testid="topbar-clock"
+        >
+          <span className="text-sm leading-tight font-semibold tabular-nums">{time}</span>
+          <span className="text-[11px] leading-tight" style={{ color: 'var(--text-muted)' }}>
+            {date}
+          </span>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => void toggleTheme()}
+          aria-label={`Switch to ${effectiveTheme === 'dark' ? 'light' : 'dark'} theme`}
+          className="touch-target flex cursor-pointer items-center justify-center rounded-lg hover:bg-[var(--bg-hover)]"
+        >
+          <Icon
+            icon={effectiveTheme === 'dark' ? 'lucide:sun' : 'lucide:moon'}
+            className="h-5 w-5"
+          />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => void toggleFullscreen()}
+          aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+          className={cn(
+            'touch-target flex cursor-pointer items-center justify-center rounded-lg hover:bg-[var(--bg-hover)]'
+          )}
+        >
+          <Icon
+            icon={isFullscreen ? 'lucide:minimize-2' : 'lucide:maximize-2'}
+            className="h-5 w-5"
+          />
+        </button>
+
+        <button
+          type="button"
+          onClick={handleReload}
+          aria-label="Reload application"
+          className="touch-target flex cursor-pointer items-center justify-center rounded-lg hover:bg-[var(--bg-hover)]"
+        >
+          <Icon icon="lucide:refresh-cw" className="h-5 w-5" />
+        </button>
+      </div>
+    </header>
+  )
+}

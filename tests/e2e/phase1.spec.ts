@@ -1,0 +1,172 @@
+import * as fs from 'node:fs'
+import * as os from 'node:os'
+import * as path from 'node:path'
+import { _electron as electron, expect, test, type ElectronApplication } from '@playwright/test'
+
+const MAIN_ENTRY = path.resolve(__dirname, '../../out/main/index.js')
+
+async function launchHomeOs(userDataDir: string): Promise<ElectronApplication> {
+  return electron.launch({
+    args: [MAIN_ENTRY],
+    env: {
+      ...process.env,
+      HOMEOS_USER_DATA_DIR: userDataDir,
+      HOMEOS_TEST_MODE: '1'
+    }
+  })
+}
+
+function createTempUserDataDir(): string {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'homeos-e2e-'))
+}
+
+function removeDirSafe(dir: string): void {
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+}
+
+test.describe('HomeOS Phase 1 E2E', () => {
+  test('launches cleanly and renders shell without console or page errors', async () => {
+    const userDataDir = createTempUserDataDir()
+    const app = await launchHomeOs(userDataDir)
+
+    try {
+      const page = await app.firstWindow()
+      const pageErrors: string[] = []
+      const consoleErrors: string[] = []
+
+      page.on('pageerror', (err) => pageErrors.push(err.message))
+      page.on('console', (msg) => {
+        if (msg.type() === 'error') consoleErrors.push(msg.text())
+      })
+
+      await expect(page.getByText('HomeOS Shell')).toBeVisible()
+      await expect(page.getByTestId('topbar-clock')).toBeVisible()
+      await expect(page.getByTestId('sidebar')).toBeVisible()
+      await expect(page.getByTestId('homeos-shell')).toHaveAttribute('data-theme', 'dark')
+
+      expect(pageErrors).toEqual([])
+      expect(consoleErrors).toEqual([])
+    } finally {
+      await app.close()
+      removeDirSafe(userDataDir)
+    }
+  })
+
+  test('enforces strict Electron security posture in renderer', async () => {
+    const userDataDir = createTempUserDataDir()
+    const app = await launchHomeOs(userDataDir)
+
+    try {
+      const page = await app.firstWindow()
+      await expect(page.getByTestId('homeos-shell')).toBeVisible()
+
+      const posture = await page.evaluate(() => {
+        const win = globalThis as unknown as Record<string, unknown>
+        return {
+          hasRequire: typeof win.require !== 'undefined',
+          hasProcess: typeof win.process !== 'undefined',
+          hasModule: typeof win.module !== 'undefined',
+          hasHomeos: typeof win.homeos === 'object' && win.homeos !== null,
+          homeosKeys: Object.keys((win.homeos ?? {}) as Record<string, unknown>).sort()
+        }
+      })
+
+      expect(posture.hasRequire).toBe(false)
+      expect(posture.hasProcess).toBe(false)
+      expect(posture.hasModule).toBe(false)
+      expect(posture.hasHomeos).toBe(true)
+      expect(posture.homeosKeys).toEqual([
+        'forceReload',
+        'getAppInfo',
+        'getFullscreen',
+        'loadSettings',
+        'onFullscreenChanged',
+        'quit',
+        'relaunch',
+        'reload',
+        'resetSettings',
+        'toggleFullscreen',
+        'updateSettings'
+      ])
+    } finally {
+      await app.close()
+      removeDirSafe(userDataDir)
+    }
+  })
+
+  test('persists theme and reduced motion settings across real app restart', async () => {
+    const userDataDir = createTempUserDataDir()
+
+    const app1 = await launchHomeOs(userDataDir)
+    try {
+      const page1 = await app1.firstWindow()
+      await page1.getByTestId('sidebar').getByRole('button', { name: 'App Settings' }).click()
+      await expect(page1.getByRole('dialog')).toBeVisible()
+
+      await page1.getByLabel('Reduced Motion').click()
+      await page1.getByRole('button', { name: 'Light' }).click()
+
+      await expect(page1.getByTestId('homeos-shell')).toHaveAttribute('data-reduced-motion', 'true')
+      await expect(page1.getByTestId('homeos-shell')).toHaveAttribute('data-theme', 'light')
+    } finally {
+      await app1.close()
+    }
+
+    const settingsPath = path.join(userDataDir, 'config', 'app-settings.json')
+    const diskSettings = JSON.parse(fs.readFileSync(settingsPath, 'utf8'))
+    expect(diskSettings.reducedMotion).toBe(true)
+    expect(diskSettings.theme).toBe('light')
+
+    const app2 = await launchHomeOs(userDataDir)
+    try {
+      const page2 = await app2.firstWindow()
+      await expect(page2.getByTestId('homeos-shell')).toHaveAttribute('data-reduced-motion', 'true')
+      await expect(page2.getByTestId('homeos-shell')).toHaveAttribute('data-theme', 'light')
+    } finally {
+      await app2.close()
+      removeDirSafe(userDataDir)
+    }
+  })
+
+  test('displays restart-required banner and creates rotating config backup', async () => {
+    const userDataDir = createTempUserDataDir()
+    const app = await launchHomeOs(userDataDir)
+
+    try {
+      const page = await app.firstWindow()
+      await page.getByTestId('sidebar').getByRole('button', { name: 'App Settings' }).click()
+      await page.getByLabel('Hardware Acceleration').click()
+
+      await expect(page.getByTestId('restart-banner')).toBeVisible()
+      await expect(page.getByTestId('restart-banner')).toContainText('enableGpuAcceleration')
+
+      const backupDir = path.join(userDataDir, 'config', 'backups')
+      expect(fs.existsSync(backupDir)).toBe(true)
+      const backups = fs.readdirSync(backupDir).filter((f) => f.endsWith('.bak'))
+      expect(backups.length).toBeGreaterThanOrEqual(1)
+    } finally {
+      await app.close()
+      removeDirSafe(userDataDir)
+    }
+  })
+
+  test('recovers cleanly from corrupt config file on boot', async () => {
+    const userDataDir = createTempUserDataDir()
+    const configDir = path.join(userDataDir, 'config')
+    fs.mkdirSync(configDir, { recursive: true })
+    fs.writeFileSync(path.join(configDir, 'app-settings.json'), '{bad json', 'utf8')
+
+    const app = await launchHomeOs(userDataDir)
+    try {
+      const page = await app.firstWindow()
+      await expect(page.getByText('HomeOS Shell')).toBeVisible()
+      await expect(page.getByText('Configuration recovered')).toBeVisible()
+
+      const files = fs.readdirSync(configDir)
+      expect(files.some((f) => f.includes('.corrupt.'))).toBe(true)
+    } finally {
+      await app.close()
+      removeDirSafe(userDataDir)
+    }
+  })
+})

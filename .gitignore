@@ -1,0 +1,26 @@
+# Dependencies
+node_modules/
+
+# Build output
+out/
+dist/
+release/
+
+# Test artifacts
+coverage/
+playwright-report/
+test-results/
+
+# Local runtime & backups
+.env
+.env.*
+*.log
+*.corrupt.*
+*.tmp.*
+backups/
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

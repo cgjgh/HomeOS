@@ -1,0 +1,17 @@
+// Pure string constants ONLY — zero runtime imports so sandboxed preloads
+// can bundle this file cleanly without external dependencies.
+export const IPC_CHANNELS = {
+  APP_GET_INFO: 'app:get-info',
+  APP_RELOAD: 'app:reload',
+  APP_FORCE_RELOAD: 'app:force-reload',
+  APP_RELAUNCH: 'app:relaunch',
+  APP_QUIT: 'app:quit',
+  APP_TOGGLE_FULLSCREEN: 'app:toggle-fullscreen',
+  APP_GET_FULLSCREEN: 'app:get-fullscreen',
+  APP_FULLSCREEN_CHANGED: 'app:fullscreen-changed',
+  SETTINGS_LOAD: 'settings:load',
+  SETTINGS_UPDATE: 'settings:update',
+  SETTINGS_RESET: 'settings:reset'
+} as const
+
+export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS]
