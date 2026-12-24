@@ -119,4 +119,38 @@ describe('ServiceManagerDialog', () => {
     })
     expect(await within(dialog).findByText('services.yaml saved successfully.')).toBeInTheDocument()
   })
+
+  it('browses, searches, filters, and selects icons via the offline IconPicker', async () => {
+    const api = createMockHomeOsApi()
+    const user = userEvent.setup()
+    render(<App />)
+
+    await waitFor(() => expect(screen.getAllByTestId('service-card')).toHaveLength(6))
+    await user.click(within(screen.getByTestId('sidebar')).getByRole('button', { name: 'Manage Services' }))
+
+    const dialog = await screen.findByTestId('service-manager-dialog')
+    const serviceIconInput = within(dialog).getByLabelText('Icon')
+
+    // Typing a partial prefix opens the searchable picker automatically
+    await user.clear(serviceIconInput)
+    await user.type(serviceIconInput, 'mdi')
+    const panel = await within(dialog).findByTestId('service-icon-panel')
+    expect(panel).toBeVisible()
+
+    // Filter by pack (Lucide) and search for wifi
+    const searchInput = within(panel).getByTestId('service-icon-search')
+    await user.clear(searchInput)
+    await user.type(searchInput, 'wifi')
+    const packGroup = within(panel).getByRole('group', { name: 'Icon pack filter' })
+    await user.click(within(packGroup).getByRole('button', { name: 'Lucide' }))
+
+    await user.click(within(panel).getByRole('button', { name: 'Choose icon lucide:wifi' }))
+    expect(serviceIconInput).toHaveValue('lucide:wifi')
+
+    await user.click(within(dialog).getByRole('button', { name: 'Save Changes' }))
+    await waitFor(() => {
+      expect(api.saveServices).toHaveBeenCalledTimes(1)
+    })
+    expect(await within(dialog).findByText('Services saved successfully.')).toBeInTheDocument()
+  })
 })

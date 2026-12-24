@@ -12,7 +12,7 @@ import {
   type ServicesValidationResult
 } from '@shared/servicesSchemas'
 import { cn } from '@/lib/cn'
-import { ICON_PRESETS } from '@/lib/servicesFilter'
+import { IconPicker } from '@/components/settings/IconPicker'
 import { useAppStore } from '@/stores/useAppStore'
 import { useServicesStore } from '@/stores/useServicesStore'
 import { useKeyboardStore } from '@/stores/useKeyboardStore'
@@ -556,7 +556,7 @@ export function ServiceManagerDialog(): React.JSX.Element {
                           </button>
                         </div>
 
-                        <div className="grid gap-3 sm:grid-cols-2">
+                        <div className="flex flex-col gap-3">
                           <label className="flex flex-col gap-1 text-xs font-medium">
                             Group Name
                             <input
@@ -573,33 +573,16 @@ export function ServiceManagerDialog(): React.JSX.Element {
                             />
                           </label>
 
-                          <label className="flex flex-col gap-1 text-xs font-medium">
-                            Group Icon
-                            <div className="flex items-center gap-2">
-                              <div
-                                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border"
-                                style={{
-                                  backgroundColor: 'var(--bg-surface)',
-                                  borderColor: 'var(--border-subtle)'
-                                }}
-                              >
-                                <Icon icon={normalizeIconName(selectedGroup.icon)} className="h-5 w-5" />
-                              </div>
-                              <input
-                                type="text"
-                                value={selectedGroup.icon}
-                                onChange={(e) =>
-                                  updateGroup(selectedGroup.id, (g) => ({ ...g, icon: e.target.value }))
-                                }
-                                placeholder="mdi:folder"
-                                className="h-10 min-w-0 flex-1 rounded-lg border px-3 text-sm outline-none focus:border-[var(--accent)]"
-                                style={{
-                                  backgroundColor: 'var(--bg-surface)',
-                                  borderColor: 'var(--border-subtle)'
-                                }}
-                              />
-                            </div>
-                          </label>
+                          <IconPicker
+                            id="group-icon-input"
+                            label="Group Icon"
+                            value={selectedGroup.icon}
+                            onChange={(icon) =>
+                              updateGroup(selectedGroup.id, (g) => ({ ...g, icon }))
+                            }
+                            placeholder="mdi:folder"
+                            testIdPrefix="group-icon"
+                          />
                         </div>
                       </div>
 
@@ -783,65 +766,17 @@ export function ServiceManagerDialog(): React.JSX.Element {
                               />
                             </label>
 
-                            <div className="flex flex-col gap-2">
-                              <label className="flex flex-col gap-1 text-xs font-medium">
-                                Icon (Iconify name)
-                                <div className="flex items-center gap-2">
-                                  <div
-                                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border"
-                                    style={{
-                                      backgroundColor: 'var(--bg-surface)',
-                                      borderColor: 'var(--border-subtle)'
-                                    }}
-                                  >
-                                    <Icon icon={normalizeIconName(selectedService.icon)} className="h-5 w-5" />
-                                  </div>
-                                  <input
-                                    type="text"
-                                    value={selectedService.icon}
-                                    onChange={(e) =>
-                                      handleUpdateService(selectedGroup.id, selectedService.id, {
-                                        icon: e.target.value
-                                      })
-                                    }
-                                    placeholder="mdi:application"
-                                    className="h-10 min-w-0 flex-1 rounded-lg border px-3 text-sm outline-none focus:border-[var(--accent)]"
-                                    style={{
-                                      backgroundColor: 'var(--bg-surface)',
-                                      borderColor: 'var(--border-subtle)'
-                                    }}
-                                  />
-                                </div>
-                              </label>
-
-                              <div className="flex flex-wrap gap-1.5">
-                                {ICON_PRESETS.slice(0, 12).map((iconName) => {
-                                  const selected = normalizeIconName(selectedService.icon) === iconName
-                                  return (
-                                    <button
-                                      key={iconName}
-                                      type="button"
-                                      title={iconName}
-                                      aria-label={`Choose icon ${iconName}`}
-                                      onClick={() =>
-                                        handleUpdateService(selectedGroup.id, selectedService.id, {
-                                          icon: iconName
-                                        })
-                                      }
-                                      className={cn(
-                                        'flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border transition-colors',
-                                        selected
-                                          ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
-                                          : 'hover:bg-[var(--bg-hover)]'
-                                      )}
-                                      style={!selected ? { borderColor: 'var(--border-subtle)' } : undefined}
-                                    >
-                                      <Icon icon={iconName} className="h-4 w-4" />
-                                    </button>
-                                  )
-                                })}
-                              </div>
-                            </div>
+                            <IconPicker
+                              id="service-icon-input"
+                              label="Icon"
+                              value={selectedService.icon}
+                              onChange={(icon) =>
+                                handleUpdateService(selectedGroup.id, selectedService.id, { icon })
+                              }
+                              placeholder="mdi:application"
+                              showQuickPresets
+                              testIdPrefix="service-icon"
+                            />
 
                             <div className="flex items-center justify-between pt-1">
                               <label htmlFor="service-pinned-switch" className="cursor-pointer text-sm font-medium">

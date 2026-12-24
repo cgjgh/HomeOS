@@ -852,7 +852,7 @@ export function AppSettingsDialog(): React.JSX.Element {
                 )}
 
                 {updater.releaseNotes && (
-                  <p className="max-h-20 overflow-y-auto rounded-lg border p-2 text-[11px]" style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}>
+                  <p className="max-h-24 overflow-y-auto whitespace-pre-line rounded-lg border p-2 text-[11px]" style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}>
                     {updater.releaseNotes}
                   </p>
                 )}

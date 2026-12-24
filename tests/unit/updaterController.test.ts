@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   UpdaterController,
+  stripHtmlReleaseNotes,
   type UpdaterBackend
 } from '@main/updater/updaterController'
 import type { UpdaterState } from '@shared/updaterSchemas'
@@ -139,5 +140,31 @@ describe('UpdaterController', () => {
     const errState = await controller.checkForUpdates()
     expect(errState.status).toBe('error')
     expect(errState.error).toBe('Network offline')
+  })
+
+  it('strips HTML tags and decodes entities in release notes', () => {
+    const html =
+      '<p><strong>Full Changelog</strong>: <a class="commit-link" href="https://github.com/cgjgh/HomeOS/compare/v0.1.0...v0.1.1"><tt>v0.1.0...v0.1.1</tt></a></p>'
+    expect(stripHtmlReleaseNotes(html)).toBe('Full Changelog: v0.1.0...v0.1.1')
+
+    const listHtml =
+      '<h3>Highlights</h3><ul><li>Fix A &amp; B</li><li>Fix &quot;quotes&quot; &amp;lt;tag&amp;gt;</li></ul><br/>'
+    expect(stripHtmlReleaseNotes(listHtml)).toBe(
+      'Highlights\n- Fix A & B\n- Fix "quotes" &lt;tag&gt;'
+    )
+
+    const backend = createFakeUpdaterBackend()
+    const controller = new UpdaterController({
+      currentVersion: '0.1.0',
+      isPackaged: true,
+      platform: 'win32',
+      backend
+    })
+
+    backend.emit('update-available', { version: '0.1.2', releaseNotes: html })
+    expect(controller.getState().releaseNotes).toBe('Full Changelog: v0.1.0...v0.1.1')
+
+    backend.emit('update-available', { version: '0.1.2', releaseNotes: '<p>   </p>' })
+    expect(controller.getState().releaseNotes).toBeUndefined()
   })
 })

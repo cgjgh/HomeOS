@@ -40,15 +40,53 @@ export interface UpdaterControllerOptions {
   onLog?: (level: 'info' | 'warn' | 'error', message: string) => void
 }
 
+export function stripHtmlReleaseNotes(input: string): string {
+  const withBreaks = input
+    .replace(/<li\b[^>]*>/gi, '- ')
+    .replace(/<(?:br\s*\/?|\/p|\/div|\/li|\/h[1-6])>/gi, '\n')
+    .replace(/<[^>]+>/g, '')
+
+  const decoded = withBreaks
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&#x([0-9a-fA-F]+);/g, (_match, hex: string) => {
+      const code = Number.parseInt(hex, 16)
+      return Number.isInteger(code) && code >= 0 && code <= 0x10ffff
+        ? String.fromCodePoint(code)
+        : ''
+    })
+    .replace(/&#(\d+);/g, (_match, dec: string) => {
+      const code = Number.parseInt(dec, 10)
+      return Number.isInteger(code) && code >= 0 && code <= 0x10ffff
+        ? String.fromCodePoint(code)
+        : ''
+    })
+    .replace(/&amp;/gi, '&')
+
+  return decoded
+    .split(/\r?\n/)
+    .map((line) => line.replace(/[ \t]+/g, ' ').trim())
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+}
+
 function normalizeReleaseNotes(
   notes: UpdaterUpdateInfo['releaseNotes']
 ): string | undefined {
   if (!notes) return undefined
-  if (typeof notes === 'string') return notes
-  return notes
-    .map((entry) => entry.note ?? '')
-    .filter(Boolean)
-    .join('\n')
+  const raw =
+    typeof notes === 'string'
+      ? notes
+      : notes
+          .map((entry) => entry.note ?? '')
+          .filter(Boolean)
+          .join('\n')
+  const cleaned = stripHtmlReleaseNotes(raw)
+  return cleaned || undefined
 }
 
 export class UpdaterController {

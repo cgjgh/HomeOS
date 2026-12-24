@@ -34,12 +34,12 @@ jobs:
       prerelease: ${{ steps.resolve.outputs.prerelease }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -74,10 +74,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -103,12 +103,12 @@ jobs:
     runs-on: ubuntu-24.04-arm
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ needs.prepare-tag.outputs.tag }}
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -120,7 +120,7 @@ jobs:
         run: npm run package:rpi -- --publish never
 
       - name: Upload Linux ARM64 artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: homeos-linux-arm64
           path: |
@@ -135,12 +135,12 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ needs.prepare-tag.outputs.tag }}
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -152,7 +152,7 @@ jobs:
         run: npm run package:win -- --publish never
 
       - name: Upload Windows artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: homeos-windows-x64
           path: |
@@ -166,12 +166,46 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Download release artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: artifacts
 
+      - name: Verify update metadata matches artifact filenames
+        shell: bash
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const path = require("node:path");
+            const checks = [
+              { dir: "artifacts/homeos-windows-x64", meta: "latest.yml" },
+              { dir: "artifacts/homeos-linux-arm64", meta: "latest-linux-arm64.yml" }
+            ];
+            for (const { dir, meta } of checks) {
+              const metaPath = path.join(dir, meta);
+              if (!fs.existsSync(metaPath)) {
+                throw new Error(`Missing metadata file: ${metaPath}`);
+              }
+              const content = fs.readFileSync(metaPath, "utf8");
+              const urls = [...content.matchAll(/^\s*-?\s*url:\s*["'\'']?([^"'\''\r\n]+)["'\'']?\s*$/gm)].map(m => m[1].trim());
+              if (urls.length === 0) {
+                throw new Error(`No url entries found in ${metaPath}`);
+              }
+              for (const url of urls) {
+                if (/\s/.test(url)) {
+                  throw new Error(`Artifact filename contains whitespace in ${metaPath}: "${url}"`);
+                }
+                const target = path.join(dir, url);
+                if (!fs.existsSync(target)) {
+                  const files = fs.readdirSync(dir).join(", ");
+                  throw new Error(`Metadata ${metaPath} references missing file "${url}". Found: ${files}`);
+                }
+              }
+              console.log(`Verified ${metaPath}: ${urls.join(", ")}`);
+            }
+          '
+
       - name: Publish GitHub Release with auto-update metadata
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ needs.prepare-tag.outputs.tag }}
           name: HomeOS ${{ needs.prepare-tag.outputs.tag }}

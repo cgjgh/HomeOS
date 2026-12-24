@@ -47,9 +47,12 @@ win:
 nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true
+  artifactName: '${productName}-Setup-${version}.${ext}'
   installerIcon: build/icon.ico
   uninstallerIcon: build/icon.ico
   installerHeaderIcon: build/icon.ico
+portable:
+  artifactName: '${productName}-Portable-${version}.${ext}'
 publish:
   - provider: github
     owner: cgjgh

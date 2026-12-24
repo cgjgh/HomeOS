@@ -12,6 +12,8 @@ describe('packaging & Raspberry Pi deployment artifacts', () => {
       appId: string
       linux: { icon?: string; target: Array<{ target: string; arch: string[] }> }
       win: { icon?: string; target: Array<{ target: string; arch: string[] }> }
+      nsis?: { artifactName?: string }
+      portable?: { artifactName?: string }
     }
 
     expect(parsed.appId).toBe('com.homeos.kiosk')
@@ -19,6 +21,10 @@ describe('packaging & Raspberry Pi deployment artifacts', () => {
     expect(parsed.win.icon).toBe('build/icon.ico')
     expect(parsed.linux.target.some((t) => t.target === 'deb' && t.arch.includes('arm64'))).toBe(true)
     expect(parsed.win.target.some((t) => t.target === 'nsis' && t.arch.includes('x64'))).toBe(true)
+    expect(parsed.nsis?.artifactName).toBeTruthy()
+    expect(parsed.nsis?.artifactName).not.toMatch(/\s/)
+    expect(parsed.portable?.artifactName).toBeTruthy()
+    expect(parsed.portable?.artifactName).not.toMatch(/\s/)
 
     for (const file of ['build/icon.svg', 'build/icon.png', 'build/icon.ico']) {
       const stat = fs.statSync(path.join(ROOT, file))
@@ -27,12 +33,12 @@ describe('packaging & Raspberry Pi deployment artifacts', () => {
   })
 
   it('defines valid GitHub Actions CI and Release workflows', () => {
-    const ci = yaml.load(fs.readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8')) as {
+    const rawCi = fs.readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8')
+    const ci = yaml.load(rawCi) as {
       jobs: Record<string, unknown>
     }
-    const release = yaml.load(
-      fs.readFileSync(path.join(ROOT, '.github/workflows/release.yml'), 'utf8')
-    ) as {
+    const rawRelease = fs.readFileSync(path.join(ROOT, '.github/workflows/release.yml'), 'utf8')
+    const release = yaml.load(rawRelease) as {
       jobs: {
         'build-linux-arm64': { 'runs-on': string }
         'build-windows-x64': { 'runs-on': string }
@@ -42,11 +48,22 @@ describe('packaging & Raspberry Pi deployment artifacts', () => {
     expect(ci.jobs.test).toBeTruthy()
     expect(release.jobs['build-linux-arm64']['runs-on']).toBe('ubuntu-24.04-arm')
     expect(release.jobs['build-windows-x64']['runs-on']).toBe('windows-latest')
-    const rawRelease = fs.readFileSync(path.join(ROOT, '.github/workflows/release.yml'), 'utf8')
     expect(rawRelease).toContain('verify:')
     expect(rawRelease).toContain('publish-release:')
-    expect(rawRelease).toContain('softprops/action-gh-release@v2')
+    expect(rawRelease).toContain('Verify update metadata matches artifact filenames')
+    expect(rawRelease).toContain('softprops/action-gh-release@v3')
+    expect(rawRelease).toContain('actions/checkout@v7')
+    expect(rawRelease).toContain('actions/setup-node@v7')
+    expect(rawRelease).toContain('actions/upload-artifact@v7')
+    expect(rawRelease).toContain('actions/download-artifact@v8')
     expect(rawRelease).toContain('workflow_dispatch:')
+
+    expect(rawCi).toContain('actions/checkout@v7')
+    expect(rawCi).toContain('actions/setup-node@v7')
+    for (const content of [rawCi, rawRelease]) {
+      expect(content).not.toMatch(/actions\/(?:checkout|setup-node|upload-artifact|download-artifact)@v4\b/)
+      expect(content).not.toContain('softprops/action-gh-release@v2')
+    }
   })
 
   it('includes Raspberry Pi Wayland kiosk systemd service, Polkit rules, backlight udev rule, and installer', () => {
