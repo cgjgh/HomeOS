@@ -5,6 +5,7 @@ import { VIEW_INPUT_CHANNELS } from '@shared/viewInputChannels'
 import { AppSettingsSchema, DEFAULT_APP_SETTINGS, type AppSettings } from '@shared/schemas'
 import { ConfigStore } from './config/configStore'
 import { registerIpcHandlers } from './ipc/registerHandlers'
+import { createAppLogger } from './logging/logger'
 import { createLockScreenController } from './security/lockScreenController'
 import { createTlsTrustStore } from './security/tlsTrustStore'
 import { createServicesStore } from './services/servicesStore'
@@ -21,6 +22,15 @@ if (customUserDataDir) {
 }
 
 const isTestMode = process.env.HOMEOS_TEST_MODE === '1'
+const logger = createAppLogger(app.getPath('userData'))
+
+process.on('uncaughtException', (err) => {
+  logger.error(`Uncaught exception: ${err.stack ?? err.message}`)
+})
+
+process.on('unhandledRejection', (reason) => {
+  logger.error(`Unhandled rejection: ${reason instanceof Error ? (reason.stack ?? reason.message) : String(reason)}`)
+})
 
 const settingsStore = new ConfigStore<AppSettings>({
   filePath: join(app.getPath('userData'), 'config', 'app-settings.json'),
@@ -79,6 +89,9 @@ const viewManager = new ViewManager({
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send(IPC_CHANNELS.VIEWS_STATE_CHANGED, state)
     }
+  },
+  onLog: (level, message) => {
+    logger[level](message)
   }
 })
 
@@ -111,6 +124,7 @@ if (!gotSingleInstanceLock) {
   }
 
   app.whenReady().then(() => {
+    logger.info(`HomeOS v${app.getVersion()} starting (${process.platform}/${process.arch})`)
     // Forward focus/blur events strictly from the currently active managed WebContentsView
     ipcMain.on(VIEW_INPUT_CHANNELS.FOCUS, (event, payload: { inputType?: unknown } | undefined) => {
       const serviceId = viewManager.getServiceIdForWebContents(event.sender.id)
@@ -146,6 +160,8 @@ if (!gotSingleInstanceLock) {
       updaterController,
       viewManager,
       effects,
+      logger,
+      isTestMode,
       getMainWindow: () => mainWindow,
       getBootSettings: () => bootSettings,
       getInitialLoadRecovery: () => {

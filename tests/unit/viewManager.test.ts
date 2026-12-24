@@ -16,7 +16,9 @@ interface FakeView extends ViewHandle {
   loadURLSpy: ReturnType<typeof vi.fn>
   reloadSpy: ReturnType<typeof vi.fn>
   reloadIgnoringCacheSpy: ReturnType<typeof vi.fn>
+  clearStorageDataSpy: ReturnType<typeof vi.fn>
   sendSpy: ReturnType<typeof vi.fn>
+  zoomFactor: number
 }
 
 function createFakeViewFactory() {
@@ -33,6 +35,7 @@ function createFakeViewFactory() {
     })
     const reloadSpy = vi.fn()
     const reloadIgnoringCacheSpy = vi.fn()
+    const clearStorageDataSpy = vi.fn(async () => undefined)
     const sendSpy = vi.fn()
 
     const fake: FakeView = {
@@ -42,9 +45,11 @@ function createFakeViewFactory() {
       bounds: { x: 0, y: 0, width: 0, height: 0 },
       history: [],
       historyIdx: -1,
+      zoomFactor: 1,
       loadURLSpy,
       reloadSpy,
       reloadIgnoringCacheSpy,
+      clearStorageDataSpy,
       sendSpy,
       setBounds: (b) => {
         fake.bounds = b
@@ -62,6 +67,11 @@ function createFakeViewFactory() {
       },
       reload: reloadSpy,
       reloadIgnoringCache: reloadIgnoringCacheSpy,
+      setZoomFactor: (factor) => {
+        fake.zoomFactor = factor
+      },
+      getZoomFactor: () => fake.zoomFactor,
+      clearStorageData: clearStorageDataSpy,
       send: sendSpy,
       destroy: () => {
         fake.destroyed = true
@@ -314,5 +324,60 @@ describe('ViewManager', () => {
     expect(manager.sendKeyboardKey('svc-a', 'x')).toBe(true)
     expect(viewA.sendSpy).toHaveBeenCalledWith('view-input:key', 'x')
     expect(manager.sendKeyboardKey('missing', 'x')).toBe(false)
+  })
+
+  it('recovers cleanly from render-process-gone crash on reload and preserves zoomFactor', () => {
+    const { factory, created } = createFakeViewFactory()
+    const onLog = vi.fn()
+    const manager = new ViewManager({
+      maxWarmViews: 4,
+      tlsTrustStore: tlsStore,
+      createView: factory,
+      onLog
+    })
+
+    manager.showView({ serviceId: 'plc', url: 'http://127.0.0.1:1880', bounds: BOUNDS, zoomFactor: 1.3 })
+    const crashedView = created.get('plc')!
+    expect(crashedView.zoomFactor).toBe(1.3)
+
+    crashedView.emit('render-process-gone', 'oom')
+    expect(manager.getState('plc')?.crashed).toBe(true)
+    expect(manager.getState('plc')?.crashReason).toBe('oom')
+    expect(crashedView.attached).toBe(false)
+    expect(onLog).toHaveBeenCalledWith('error', expect.stringContaining('oom'))
+
+    // Calling reload recreates a fresh handle with the same URL and zoomFactor
+    manager.navigate('plc', 'reload')
+    const recoveredView = created.get('plc')!
+    expect(recoveredView).not.toBe(crashedView)
+    expect(crashedView.destroyed).toBe(true)
+    expect(recoveredView.zoomFactor).toBe(1.3)
+    expect(recoveredView.attached).toBe(true)
+    expect(manager.getState('plc')?.crashed).toBe(false)
+  })
+
+  it('tracks unresponsive/responsive events, sets clamped zoom, and clears session', async () => {
+    const { factory, created } = createFakeViewFactory()
+    const manager = new ViewManager({
+      maxWarmViews: 4,
+      tlsTrustStore: tlsStore,
+      createView: factory
+    })
+
+    manager.showView({ serviceId: 'ha', url: 'http://127.0.0.1:8123', bounds: BOUNDS })
+    const view = created.get('ha')!
+
+    view.emit('unresponsive')
+    expect(manager.getState('ha')?.unresponsive).toBe(true)
+    view.emit('responsive')
+    expect(manager.getState('ha')?.unresponsive).toBe(false)
+
+    manager.setZoom('ha', 5)
+    expect(view.zoomFactor).toBe(2)
+    expect(manager.getState('ha')?.zoomFactor).toBe(2)
+
+    await manager.clearSession('ha')
+    expect(view.clearStorageDataSpy).toHaveBeenCalledTimes(1)
+    expect(view.reloadIgnoringCacheSpy).toHaveBeenCalledTimes(1)
   })
 })

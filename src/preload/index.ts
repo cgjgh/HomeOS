@@ -30,6 +30,8 @@ const homeOsApi: HomeOsApi = {
   validateServicesYaml: (rawYaml: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.SERVICES_VALIDATE_YAML, { rawYaml }),
   resetServices: () => ipcRenderer.invoke(IPC_CHANNELS.SERVICES_RESET),
+  importServicesFile: (filePath?: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SERVICES_IMPORT_FILE, filePath ? { filePath } : undefined),
   showView: (input: ViewShowInput) => ipcRenderer.invoke(IPC_CHANNELS.VIEWS_SHOW, input),
   hideViews: () => ipcRenderer.invoke(IPC_CHANNELS.VIEWS_HIDE),
   setViewBounds: (bounds: ViewBounds) => ipcRenderer.invoke(IPC_CHANNELS.VIEWS_SET_BOUNDS, bounds),
@@ -37,6 +39,10 @@ const homeOsApi: HomeOsApi = {
     ipcRenderer.invoke(IPC_CHANNELS.VIEWS_SET_OVERLAY_HIDDEN, { hidden }),
   navigateView: (serviceId: string, action: ViewNavAction) =>
     ipcRenderer.invoke(IPC_CHANNELS.VIEWS_NAVIGATE_ACTION, { serviceId, action }),
+  setViewZoom: (serviceId: string, zoomFactor: number) =>
+    ipcRenderer.invoke(IPC_CHANNELS.VIEWS_SET_ZOOM, { serviceId, zoomFactor }),
+  clearViewSession: (serviceId: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.VIEWS_CLEAR_SESSION, { serviceId }),
   destroyView: (serviceId: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.VIEWS_DESTROY, { serviceId }),
   getViewState: (serviceId: string) =>
@@ -80,6 +86,8 @@ const homeOsApi: HomeOsApi = {
     ipcRenderer.invoke(IPC_CHANNELS.LOCK_UPDATE_SETTINGS, input),
   lockNow: () => ipcRenderer.invoke(IPC_CHANNELS.LOCK_LOCK_NOW),
   unlock: (password: string) => ipcRenderer.invoke(IPC_CHANNELS.LOCK_UNLOCK, { password }),
+  verifyLockPassword: (password: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.LOCK_VERIFY_PASSWORD, { password }),
   reportUserActivity: () => ipcRenderer.send(IPC_CHANNELS.LOCK_REPORT_ACTIVITY),
   onLockStateChanged: (callback: (state: LockScreenPublicState) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, payload: LockScreenPublicState): void => {
@@ -97,6 +105,11 @@ const homeOsApi: HomeOsApi = {
   disconnectWifi: (iface: string) => ipcRenderer.invoke(IPC_CHANNELS.NETWORK_DISCONNECT_WIFI, { iface }),
   applyIpConfig: (input: ApplyIpConfigInput) => ipcRenderer.invoke(IPC_CHANNELS.NETWORK_APPLY_IP_CONFIG, input),
   powerAction: (action: PowerAction) => ipcRenderer.invoke(IPC_CHANNELS.SYSTEM_POWER_ACTION, { action }),
+  exportConfigBundle: (filePath?: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.CONFIG_EXPORT_BUNDLE, filePath ? { filePath } : undefined),
+  importConfigBundle: (filePath?: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.CONFIG_IMPORT_BUNDLE, filePath ? { filePath } : undefined),
+  getDiagnosticsReport: () => ipcRenderer.invoke(IPC_CHANNELS.DIAGNOSTICS_GET_REPORT),
   getUpdaterState: () => ipcRenderer.invoke(IPC_CHANNELS.UPDATER_GET_STATE),
   checkForUpdates: () => ipcRenderer.invoke(IPC_CHANNELS.UPDATER_CHECK),
   downloadUpdate: () => ipcRenderer.invoke(IPC_CHANNELS.UPDATER_DOWNLOAD),
@@ -123,6 +136,18 @@ const homeOsApi: HomeOsApi = {
     ipcRenderer.on(IPC_CHANNELS.APP_FULLSCREEN_CHANGED, listener)
     return () => {
       ipcRenderer.removeListener(IPC_CHANNELS.APP_FULLSCREEN_CHANGED, listener)
+    }
+  },
+  minimizeWindow: () => ipcRenderer.invoke(IPC_CHANNELS.APP_WINDOW_MINIMIZE),
+  toggleMaximizeWindow: () => ipcRenderer.invoke(IPC_CHANNELS.APP_WINDOW_TOGGLE_MAXIMIZE),
+  getWindowMaximized: () => ipcRenderer.invoke(IPC_CHANNELS.APP_WINDOW_GET_MAXIMIZED),
+  onWindowMaximizedChanged: (callback: (isMaximized: boolean) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, isMaximized: boolean): void => {
+      callback(isMaximized)
+    }
+    ipcRenderer.on(IPC_CHANNELS.APP_WINDOW_MAXIMIZED_CHANGED, listener)
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.APP_WINDOW_MAXIMIZED_CHANGED, listener)
     }
   }
 }

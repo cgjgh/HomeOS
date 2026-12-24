@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
 import * as Switch from '@radix-ui/react-switch'
 import { Icon } from '@iconify/react'
@@ -34,7 +34,9 @@ export function NetworkSettingsDialog(): React.JSX.Element {
   const [selectedName, setSelectedName] = useState<string | null>(null)
   const [ssid, setSsid] = useState('')
   const [wifiPassword, setWifiPassword] = useState('')
+  const [showWifiPassword, setShowWifiPassword] = useState(false)
   const [isHidden, setIsHidden] = useState(false)
+  const autoScannedRef = useRef(false)
 
   const [ipMode, setIpMode] = useState<'dhcp' | 'static'>('dhcp')
   const [ipAddress, setIpAddress] = useState('')
@@ -44,13 +46,26 @@ export function NetworkSettingsDialog(): React.JSX.Element {
   const [status, setStatus] = useState<{ type: 'success' | 'error'; message: string } | null>(null)
 
   useEffect(() => {
-    if (!open) return
+    if (!open) {
+      autoScannedRef.current = false
+      setShowWifiPassword(false)
+      return
+    }
     setStatus(null)
     void loadInterfaces()
   }, [open, loadInterfaces])
 
   const selectedInterface =
     interfaces.find((i) => i.name === selectedName) ?? interfaces[0] ?? null
+
+  useEffect(() => {
+    if (!open || autoScannedRef.current) return
+    const wifiIface = interfaces.find((i) => i.type === 'wifi')
+    if (wifiIface) {
+      autoScannedRef.current = true
+      void scanWifi(wifiIface.name)
+    }
+  }, [open, interfaces, scanWifi])
 
   useEffect(() => {
     if (!selectedInterface) return
@@ -340,17 +355,28 @@ export function NetworkSettingsDialog(): React.JSX.Element {
                   </label>
                   <label className="flex flex-col gap-1 text-xs font-medium">
                     Wi-Fi Password
-                    <input
-                      type="password"
-                      value={wifiPassword}
-                      onChange={(e) => setWifiPassword(e.target.value)}
-                      placeholder="Optional for open networks"
-                      className="h-10 rounded-lg border px-3 text-sm outline-none focus:border-[var(--accent)]"
-                      style={{
-                        backgroundColor: 'var(--bg-surface)',
-                        borderColor: 'var(--border-subtle)'
-                      }}
-                    />
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type={showWifiPassword ? 'text' : 'password'}
+                        value={wifiPassword}
+                        onChange={(e) => setWifiPassword(e.target.value)}
+                        placeholder="Optional for open networks"
+                        className="h-10 min-w-0 flex-1 rounded-lg border px-3 text-sm outline-none focus:border-[var(--accent)]"
+                        style={{
+                          backgroundColor: 'var(--bg-surface)',
+                          borderColor: 'var(--border-subtle)'
+                        }}
+                      />
+                      <button
+                        type="button"
+                        aria-label={showWifiPassword ? 'Hide Wi-Fi password' : 'Show Wi-Fi password'}
+                        onClick={() => setShowWifiPassword((prev) => !prev)}
+                        className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-lg border hover:bg-[var(--bg-hover)]"
+                        style={{ borderColor: 'var(--border-subtle)' }}
+                      >
+                        <Icon icon={showWifiPassword ? 'lucide:eye-off' : 'lucide:eye'} className="h-4 w-4" />
+                      </button>
+                    </div>
                   </label>
                 </div>
 
@@ -389,9 +415,16 @@ export function NetworkSettingsDialog(): React.JSX.Element {
                 }}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-xs font-semibold tracking-wider uppercase" style={{ color: 'var(--text-muted)' }}>
-                    IPv4 Configuration ({selectedInterface.name})
-                  </h3>
+                  <div>
+                    <h3 className="text-xs font-semibold tracking-wider uppercase" style={{ color: 'var(--text-muted)' }}>
+                      IPv4 Configuration ({selectedInterface.name})
+                    </h3>
+                    {selectedInterface.mac && (
+                      <div className="mt-0.5 font-mono text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                        MAC: {selectedInterface.mac}
+                      </div>
+                    )}
+                  </div>
                   <div className="flex rounded-lg border p-0.5" style={{ borderColor: 'var(--border-subtle)' }}>
                     {(['dhcp', 'static'] as const).map((mode) => (
                       <button

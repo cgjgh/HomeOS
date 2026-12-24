@@ -1,4 +1,5 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
+import { findServiceById } from '@/lib/servicesFilter'
 import { useAppStore } from '@/stores/useAppStore'
 import { useServicesStore } from '@/stores/useServicesStore'
 import { useViewStore } from '@/stores/useViewStore'
@@ -9,8 +10,15 @@ import { ShellLayout } from '@/components/layout/ShellLayout'
 
 export function App(): React.JSX.Element {
   const initialize = useAppStore((s) => s.initialize)
+  const appInitialized = useAppStore((s) => s.initialized)
+  const startupServiceId = useAppStore((s) => s.settings.startupServiceId)
   const setFullscreen = useAppStore((s) => s.setFullscreen)
+  const setMaximized = useAppStore((s) => s.setMaximized)
   const loadServices = useServicesStore((s) => s.loadServices)
+  const servicesInitialized = useServicesStore((s) => s.initialized)
+  const servicesConfig = useServicesStore((s) => s.config)
+  const selectService = useServicesStore((s) => s.selectService)
+  const hasAppliedStartupServiceRef = useRef(false)
   const applyViewStateEvent = useViewStore((s) => s.applyViewStateEvent)
   const loadTrustedHosts = useViewStore((s) => s.loadTrustedHosts)
   const refreshPoolStatus = useViewStore((s) => s.refreshPoolStatus)
@@ -29,6 +37,9 @@ export function App(): React.JSX.Element {
 
     const unsubFullscreen = window.homeos?.onFullscreenChanged((isFullscreen) => {
       setFullscreen(isFullscreen)
+    })
+    const unsubMaximized = window.homeos?.onWindowMaximizedChanged((isMaximized) => {
+      setMaximized(isMaximized)
     })
     const unsubViewState = window.homeos?.onViewStateChanged((state) => {
       applyViewStateEvent(state)
@@ -56,6 +67,7 @@ export function App(): React.JSX.Element {
 
     return () => {
       unsubFullscreen?.()
+      unsubMaximized?.()
       unsubViewState?.()
       unsubViewFocus?.()
       unsubViewBlur?.()
@@ -70,10 +82,19 @@ export function App(): React.JSX.Element {
     loadLockState,
     loadUpdaterState,
     setFullscreen,
+    setMaximized,
     applyViewStateEvent,
     applyLockStateEvent,
     applyUpdaterStateEvent
   ])
+
+  useEffect(() => {
+    if (!appInitialized || !servicesInitialized || hasAppliedStartupServiceRef.current) return
+    hasAppliedStartupServiceRef.current = true
+    if (startupServiceId && findServiceById(servicesConfig, startupServiceId)) {
+      selectService(startupServiceId)
+    }
+  }, [appInitialized, servicesInitialized, startupServiceId, servicesConfig, selectService])
 
   return <ShellLayout />
 }

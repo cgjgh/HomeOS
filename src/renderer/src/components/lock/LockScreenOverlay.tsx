@@ -4,24 +4,31 @@ import { useClock } from '@/hooks/useClock'
 import { useLockStore } from '@/stores/useLockStore'
 import { useKeyboardStore } from '@/stores/useKeyboardStore'
 import { VirtualKeyboard } from '@/components/keyboard/VirtualKeyboard'
+import { PinPad } from './PinPad'
 
 export function LockScreenOverlay(): React.JSX.Element {
   const { time, date } = useClock()
   const unlock = useLockStore((s) => s.unlock)
   const lockoutUntil = useLockStore((s) => s.lockoutUntil)
   const failedAttempts = useLockStore((s) => s.failedAttempts)
+  const pinPadMode = useLockStore((s) => s.pinPadMode)
   const toggleKeyboard = useKeyboardStore((s) => s.toggleManual)
   const kbVisible = useKeyboardStore((s) => s.visible)
 
   const inputRef = useRef<HTMLInputElement | null>(null)
   const [password, setPassword] = useState('')
+  const [usePinPad, setUsePinPad] = useState(pinPadMode)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [nowMs, setNowMs] = useState(() => Date.now())
 
   useEffect(() => {
-    inputRef.current?.focus()
-  }, [])
+    setUsePinPad(pinPadMode)
+  }, [pinPadMode])
+
+  useEffect(() => {
+    if (!usePinPad) inputRef.current?.focus()
+  }, [usePinPad])
 
   useEffect(() => {
     if (!lockoutUntil || lockoutUntil <= Date.now()) return
@@ -35,13 +42,12 @@ export function LockScreenOverlay(): React.JSX.Element {
   const isLockedOut = remainingMs > 0
   const remainingSec = Math.ceil(remainingMs / 1000)
 
-  const handleSubmit = async (e: React.FormEvent): Promise<void> => {
-    e.preventDefault()
+  const attemptUnlock = async (): Promise<void> => {
     if (!password) {
       setErrorMessage('Enter your password to unlock.')
       return
     }
-    if (isLockedOut) return
+    if (isLockedOut || submitting) return
 
     setSubmitting(true)
     setErrorMessage(null)
@@ -52,8 +58,13 @@ export function LockScreenOverlay(): React.JSX.Element {
       setErrorMessage(result.error ?? 'Incorrect password.')
       setPassword('')
       setNowMs(Date.now())
-      inputRef.current?.focus()
+      if (!usePinPad) inputRef.current?.focus()
     }
+  }
+
+  const handleSubmit = async (e: React.FormEvent): Promise<void> => {
+    e.preventDefault()
+    await attemptUnlock()
   }
 
   return (
@@ -69,8 +80,8 @@ export function LockScreenOverlay(): React.JSX.Element {
       }}
     >
       <div
-        className={`flex w-full max-w-md flex-col items-center gap-6 rounded-3xl border p-8 shadow-2xl ${
-          kbVisible ? 'mb-[260px]' : ''
+        className={`flex w-full max-w-md flex-col items-center gap-5 rounded-3xl border p-8 shadow-2xl ${
+          kbVisible && !usePinPad ? 'mb-[260px]' : ''
         }`}
         style={{
           backgroundColor: 'var(--bg-surface)',
@@ -84,9 +95,23 @@ export function LockScreenOverlay(): React.JSX.Element {
           </div>
         </div>
 
-        <div className="flex items-center gap-2 rounded-full border px-4 py-1.5 text-xs font-medium" style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-elevated)' }}>
-          <Icon icon="lucide:lock" className="h-3.5 w-3.5" style={{ color: 'var(--accent)' }} />
-          HomeOS is locked
+        <div className="flex w-full items-center justify-between gap-2">
+          <div
+            className="flex items-center gap-2 rounded-full border px-4 py-1.5 text-xs font-medium"
+            style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-elevated)' }}
+          >
+            <Icon icon="lucide:lock" className="h-3.5 w-3.5" style={{ color: 'var(--accent)' }} />
+            HomeOS is locked
+          </div>
+          <button
+            type="button"
+            onClick={() => setUsePinPad((prev) => !prev)}
+            className="flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium hover:bg-[var(--bg-hover)]"
+            style={{ borderColor: 'var(--border-subtle)' }}
+          >
+            <Icon icon={usePinPad ? 'lucide:keyboard' : 'lucide:grid-3x3'} className="h-3.5 w-3.5" />
+            {usePinPad ? 'Keyboard' : 'PIN Pad'}
+          </button>
         </div>
 
         <form onSubmit={(e) => void handleSubmit(e)} className="flex w-full flex-col gap-3">
@@ -99,7 +124,7 @@ export function LockScreenOverlay(): React.JSX.Element {
                 setPassword(e.target.value)
                 if (errorMessage) setErrorMessage(null)
               }}
-              placeholder="Enter password or PIN"
+              placeholder={usePinPad ? 'Enter PIN' : 'Enter password or PIN'}
               aria-label="Unlock password"
               autoComplete="current-password"
               disabled={submitting}
@@ -109,16 +134,18 @@ export function LockScreenOverlay(): React.JSX.Element {
                 borderColor: errorMessage ? 'var(--danger)' : 'var(--border-subtle)'
               }}
             />
-            <button
-              type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => toggleKeyboard()}
-              aria-label="Toggle lock keyboard"
-              className="touch-target flex h-12 w-12 shrink-0 cursor-pointer items-center justify-center rounded-xl border hover:bg-[var(--bg-hover)]"
-              style={{ borderColor: 'var(--border-subtle)' }}
-            >
-              <Icon icon="lucide:keyboard" className="h-5 w-5" />
-            </button>
+            {!usePinPad && (
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => toggleKeyboard()}
+                aria-label="Toggle lock keyboard"
+                className="touch-target flex h-12 w-12 shrink-0 cursor-pointer items-center justify-center rounded-xl border hover:bg-[var(--bg-hover)]"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                <Icon icon="lucide:keyboard" className="h-5 w-5" />
+              </button>
+            )}
           </div>
 
           {(errorMessage || isLockedOut) && (
@@ -139,18 +166,31 @@ export function LockScreenOverlay(): React.JSX.Element {
             </div>
           )}
 
-          <button
-            type="submit"
-            disabled={submitting || isLockedOut}
-            className="touch-target h-12 w-full cursor-pointer rounded-xl text-sm font-semibold text-white transition-opacity disabled:cursor-not-allowed disabled:opacity-50"
-            style={{ backgroundColor: 'var(--accent)' }}
-          >
-            {isLockedOut ? `Locked (${remainingSec}s)` : submitting ? 'Unlocking...' : 'Unlock'}
-          </button>
+          {usePinPad ? (
+            <PinPad
+              value={password}
+              disabled={submitting || isLockedOut}
+              submitLabel={isLockedOut ? `Locked (${remainingSec}s)` : submitting ? 'Unlocking...' : 'Unlock'}
+              onChange={(next) => {
+                setPassword(next)
+                if (errorMessage) setErrorMessage(null)
+              }}
+              onSubmit={() => void attemptUnlock()}
+            />
+          ) : (
+            <button
+              type="submit"
+              disabled={submitting || isLockedOut}
+              className="touch-target h-12 w-full cursor-pointer rounded-xl text-sm font-semibold text-white transition-opacity disabled:cursor-not-allowed disabled:opacity-50"
+              style={{ backgroundColor: 'var(--accent)' }}
+            >
+              {isLockedOut ? `Locked (${remainingSec}s)` : submitting ? 'Unlocking...' : 'Unlock'}
+            </button>
+          )}
         </form>
       </div>
 
-      <VirtualKeyboard floating />
+      {!usePinPad && <VirtualKeyboard floating />}
     </div>
   )
 }

@@ -62,3 +62,11 @@ Greenfield rebuild targeting **Raspberry Pi 4/5 (Linux ARM64)** and **Windows (x
 - Raspberry Pi deployment templates (`systemd` service with `labwc`/`cage` + `--ozone-platform=wayland`, Polkit rules for non-root NetworkManager/power).
 - `electron-updater` integration + UI notification banner.
 - GitHub Actions CI/CD workflow (lint, typecheck, unit, component, Playwright E2E on PRs; ARM64 + Windows builds on release tags).
+
+### Phase 8 — Feature Parity & Production Kiosk Hardening *(Done)*
+- **Offline Icon Bundling:** Local `@iconify-json/lucide` and `@iconify-json/mdi` collections registered synchronously via `registerOfflineIcons()` so air-gapped/LAN-only Raspberry Pi kiosks render every icon with zero external network requests.
+- **Window Controls & Global Shortcuts:** Frameless drag region + Minimize/Maximize/Close buttons when running non-kiosk, global shortcuts (`Ctrl/Cmd+H`, `Ctrl/Cmd+B`, `Ctrl/Cmd+F`, `Ctrl/Cmd+R`, `Escape`) suppressed when locked.
+- **Always-Live Telemetry & Network UX:** Shell-level 5s polling (paused when locked), compact TopBar CPU/RAM/online chip visible inside embedded services, copy-IP button on the Dashboard telemetry tile, auto-scan Wi-Fi on open, MAC address readout, and Wi-Fi password visibility toggle.
+- **Embedded View Resilience & Kiosk Ergonomics:** `render-process-gone` crash recovery card with clean view recreation, `unresponsive`/`responsive` warning banner, persisted per-service `zoomFactor` (`50%–200%`), per-service session/cache clearing, Focus/Zen chrome-collapse mode, and configurable startup auto-launch service.
+- **Operator vs. Admin Protection:** Optional Admin PIN gate (`protectAdminActions`) protecting all settings/services/network/power dialogs via `verifyPassword` with shared progressive lockout backoff, dedicated large Touch PIN Pad (`pinPadMode`), and UI "Remove Password" action.
+- **Fleet Backup, YAML Import & Diagnostics:** `services.yaml` file importer, Zod-validated JSON config backup export/import bundle (`app-settings`, `services.yaml`, `tls-trust`), rolling file logger (`userData/logs/homeos.log`), and on-device Diagnostics viewer.

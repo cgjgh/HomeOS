@@ -55,6 +55,18 @@ export function createMainWindow(options: CreateMainWindowOptions): BrowserWindo
     }
   })
 
+  mainWindow.on('maximize', () => {
+    if (!mainWindow.isDestroyed()) {
+      mainWindow.webContents.send(IPC_CHANNELS.APP_WINDOW_MAXIMIZED_CHANGED, true)
+    }
+  })
+
+  mainWindow.on('unmaximize', () => {
+    if (!mainWindow.isDestroyed()) {
+      mainWindow.webContents.send(IPC_CHANNELS.APP_WINDOW_MAXIMIZED_CHANGED, false)
+    }
+  })
+
   if (process.env.ELECTRON_RENDERER_URL) {
     void mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL)
   } else {

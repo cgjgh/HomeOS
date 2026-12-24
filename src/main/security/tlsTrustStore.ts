@@ -82,6 +82,24 @@ export class TlsTrustStore {
     this.entries = saved.hosts
     return this.list()
   }
+
+  public replaceAll(entries: TrustedHostEntry[], options: { backup?: boolean } = {}): TrustedHostEntry[] {
+    const deduped = new Map<string, TrustedHostEntry>()
+    for (const entry of entries) {
+      const host = normalizeHostKey(entry.host)
+      const fingerprint = normalizeFingerprint(entry.fingerprint)
+      if (!host || !fingerprint) continue
+      deduped.set(host, {
+        host,
+        fingerprint,
+        addedAt: entry.addedAt || new Date().toISOString(),
+        ...(entry.label ? { label: entry.label.trim() } : {})
+      })
+    }
+    const saved = this.store.save({ hosts: Array.from(deduped.values()) }, options)
+    this.entries = saved.hosts
+    return this.list()
+  }
 }
 
 export function createTlsTrustStore(userDataDir: string, maxBackups = 10): TlsTrustStore {

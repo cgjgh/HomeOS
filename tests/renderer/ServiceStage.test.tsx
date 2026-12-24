@@ -77,7 +77,11 @@ describe('ServiceStage', () => {
         canGoBack: true,
         canGoForward: true,
         error: null,
-        certError: null
+        certError: null,
+        zoomFactor: 1,
+        crashed: false,
+        crashReason: null,
+        unresponsive: false
       })
     })
 
@@ -108,7 +112,11 @@ describe('ServiceStage', () => {
         canGoBack: false,
         canGoForward: false,
         error: { code: -102, description: 'ERR_CONNECTION_REFUSED', url: 'https://app.plex.tv' },
-        certError: null
+        certError: null,
+        zoomFactor: 1,
+        crashed: false,
+        crashReason: null,
+        unresponsive: false
       })
     })
 
@@ -146,7 +154,11 @@ describe('ServiceStage', () => {
           fingerprint: 'sha256/TESTFP123',
           issuerName: 'CN=PLC',
           validExpiry: 1999999999
-        }
+        },
+        zoomFactor: 1,
+        crashed: false,
+        crashReason: null,
+        unresponsive: false
       })
     })
 
@@ -163,5 +175,58 @@ describe('ServiceStage', () => {
       })
     })
     expect(api.navigateView).toHaveBeenCalledWith('plex', 'reload')
+  })
+
+  it('supports zoom controls, clear session, crash recovery, and focus mode', async () => {
+    const api = createMockHomeOsApi()
+    const user = userEvent.setup()
+    render(<App />)
+
+    await waitFor(() => expect(screen.getAllByTestId('service-card')).toHaveLength(6))
+    await user.click(screen.getByRole('button', { name: 'Open Plex' }))
+    await screen.findByTestId('service-toolbar')
+
+    await user.click(screen.getByRole('button', { name: 'Zoom in' }))
+    await waitFor(() => {
+      expect(api.setViewZoom).toHaveBeenCalledWith('plex', 1.1)
+    })
+
+    await user.click(screen.getByRole('button', { name: 'Reset zoom' }))
+    await waitFor(() => {
+      expect(api.setViewZoom).toHaveBeenCalledWith('plex', 1)
+    })
+
+    await user.click(screen.getByRole('button', { name: 'Clear service session' }))
+    await waitFor(() => {
+      expect(api.clearViewSession).toHaveBeenCalledWith('plex')
+    })
+
+    await user.click(screen.getByRole('button', { name: 'Enter focus mode' }))
+    expect(await screen.findByTestId('zen-mode-bar')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Exit focus mode' }))
+    expect(await screen.findByTestId('service-toolbar')).toBeInTheDocument()
+
+    act(() => {
+      useViewStore.getState().applyViewStateEvent({
+        serviceId: 'plex',
+        url: 'https://app.plex.tv',
+        title: 'Plex',
+        loading: false,
+        canGoBack: false,
+        canGoForward: false,
+        error: null,
+        certError: null,
+        zoomFactor: 1,
+        crashed: true,
+        crashReason: 'oom',
+        unresponsive: false
+      })
+    })
+
+    expect(await screen.findByTestId('view-crash-overlay')).toHaveTextContent('oom')
+    await user.click(screen.getByRole('button', { name: 'Reload Service' }))
+    await waitFor(() => {
+      expect(api.navigateView).toHaveBeenCalledWith('plex', 'reload')
+    })
   })
 })

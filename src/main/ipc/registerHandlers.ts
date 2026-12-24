@@ -1,4 +1,5 @@
-import type { App, BrowserWindow, IpcMain } from 'electron'
+import * as fs from 'node:fs'
+import { dialog, type App, type BrowserWindow, type IpcMain } from 'electron'
 import { IPC_CHANNELS } from '@shared/channels'
 import {
   UpdateAppSettingsInputSchema,
@@ -9,9 +10,12 @@ import {
 } from '@shared/schemas'
 import {
   computeServicesStats,
+  ServicesImportFileInputSchema,
   ServicesSaveInputSchema,
   ServicesValidateYamlInputSchema,
   type ServicesConfig,
+  type ServicesImportFileInput,
+  type ServicesImportFileResult,
   type ServicesLoadResult,
   type ServicesSaveInput,
   type ServicesSaveResult,
@@ -24,6 +28,7 @@ import {
   ViewOverlayInputSchema,
   ViewServiceIdInputSchema,
   ViewSetBoundsInputSchema,
+  ViewSetZoomInputSchema,
   ViewShowInputSchema,
   type TlsRevokeHostInput,
   type TlsTrustHostInput,
@@ -31,6 +36,7 @@ import {
   type ViewBounds,
   type ViewNavigateInput,
   type ViewPoolStatus,
+  type ViewSetZoomInput,
   type ViewShowInput,
   type ViewState
 } from '@shared/viewsSchemas'
@@ -62,7 +68,16 @@ import {
   type WifiNetworkInfo
 } from '@shared/systemSchemas'
 import type { UpdaterState } from '@shared/updaterSchemas'
+import {
+  ConfigBundleFileInputSchema,
+  type ConfigBundleExportResult,
+  type ConfigBundleFileInput,
+  type ConfigBundleImportResult,
+  type DiagnosticsReport
+} from '@shared/diagnosticsSchemas'
+import { createConfigBundle, parseConfigBundle } from '../config/configBundle'
 import type { ConfigStore } from '../config/configStore'
+import type { AppLogger } from '../logging/logger'
 import type { LockScreenController } from '../security/lockScreenController'
 import type { TlsTrustStore } from '../security/tlsTrustStore'
 import { serializeServicesYaml, validateServicesYaml } from '../services/servicesValidator'
@@ -83,6 +98,8 @@ export interface RegisterHandlersDeps {
   updaterController: UpdaterController
   viewManager: ViewManager
   effects: WindowEffectsController
+  logger: AppLogger
+  isTestMode?: boolean
   getMainWindow: () => BrowserWindow | null
   getBootSettings: () => AppSettings
   getInitialLoadRecovery: () => { recovered: boolean; error?: string }
@@ -102,6 +119,8 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
     updaterController,
     viewManager,
     effects,
+    logger,
+    isTestMode = false,
     getMainWindow,
     getBootSettings,
     getInitialLoadRecovery,
@@ -239,6 +258,39 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
     }
   })
 
+  registerIpcHandler<ServicesImportFileInput, ServicesImportFileResult>(
+    ipcMain,
+    IPC_CHANNELS.SERVICES_IMPORT_FILE,
+    ServicesImportFileInputSchema,
+    async (input) => {
+      let targetPath = isTestMode ? input?.filePath : undefined
+      if (!targetPath) {
+        const win = getMainWindow()
+        const dialogOptions = {
+          title: 'Import services.yaml',
+          properties: ['openFile' as const],
+          filters: [{ name: 'YAML Files', extensions: ['yaml', 'yml'] }]
+        }
+        const picked = win
+          ? await dialog.showOpenDialog(win, dialogOptions)
+          : await dialog.showOpenDialog(dialogOptions)
+        if (picked.canceled || picked.filePaths.length === 0) {
+          return { canceled: true }
+        }
+        targetPath = picked.filePaths[0]
+      }
+
+      const rawYaml = fs.readFileSync(targetPath, 'utf8')
+      const validation = validateServicesYaml(rawYaml)
+      return {
+        canceled: false,
+        filePath: targetPath,
+        rawYaml,
+        validation
+      }
+    }
+  )
+
   // --- Embedded Views (WebContentsView + LRU) ---
   registerIpcHandler<ViewShowInput, ViewState>(
     ipcMain,
@@ -275,6 +327,20 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
     IPC_CHANNELS.VIEWS_NAVIGATE_ACTION,
     ViewNavigateInputSchema,
     (input) => viewManager.navigate(input.serviceId, input.action)
+  )
+
+  registerIpcHandler<ViewSetZoomInput, ViewState | null>(
+    ipcMain,
+    IPC_CHANNELS.VIEWS_SET_ZOOM,
+    ViewSetZoomInputSchema,
+    (input) => viewManager.setZoom(input.serviceId, input.zoomFactor)
+  )
+
+  registerIpcHandler<{ serviceId: string }, ViewState | null>(
+    ipcMain,
+    IPC_CHANNELS.VIEWS_CLEAR_SESSION,
+    ViewServiceIdInputSchema,
+    (input) => viewManager.clearSession(input.serviceId)
   )
 
   registerIpcHandler<{ serviceId: string }, ViewPoolStatus>(
@@ -357,6 +423,13 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
     (input) => lockScreenController.unlock(input.password)
   )
 
+  registerIpcHandler<UnlockInput, UnlockResult>(
+    ipcMain,
+    IPC_CHANNELS.LOCK_VERIFY_PASSWORD,
+    UnlockInputSchema,
+    (input) => lockScreenController.verifyPassword(input.password)
+  )
+
   // --- Cross-Platform System Stats, Network & Power ---
   registerIpcHandler<void, SystemStats>(
     ipcMain,
@@ -405,6 +478,134 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
     IPC_CHANNELS.NETWORK_APPLY_IP_CONFIG,
     ApplyIpConfigInputSchema,
     (input) => systemAdapter.applyIpConfig(input)
+  )
+
+  // --- Config Backup Bundle & Diagnostics ---
+  registerIpcHandler<ConfigBundleFileInput, ConfigBundleExportResult>(
+    ipcMain,
+    IPC_CHANNELS.CONFIG_EXPORT_BUNDLE,
+    ConfigBundleFileInputSchema,
+    async (input) => {
+      let targetPath = isTestMode ? input?.filePath : undefined
+      if (!targetPath) {
+        const win = getMainWindow()
+        const dialogOptions = {
+          title: 'Export HomeOS Backup',
+          defaultPath: 'homeos-backup.json',
+          filters: [{ name: 'HomeOS Backup (JSON)', extensions: ['json'] }]
+        }
+        const picked = win
+          ? await dialog.showSaveDialog(win, dialogOptions)
+          : await dialog.showSaveDialog(dialogOptions)
+        if (picked.canceled || !picked.filePath) {
+          return { canceled: true }
+        }
+        targetPath = picked.filePath
+      }
+
+      const loadedServices = servicesStore.load()
+      const bundle = createConfigBundle({
+        appSettings: getCurrentSettings(),
+        servicesYaml: serializeServicesYaml(loadedServices.data),
+        trustedHosts: tlsTrustStore.list()
+      })
+      fs.writeFileSync(targetPath, JSON.stringify(bundle, null, 2), 'utf8')
+      logger.info(`Exported configuration backup to "${targetPath}"`)
+      return { canceled: false, filePath: targetPath }
+    }
+  )
+
+  registerIpcHandler<ConfigBundleFileInput, ConfigBundleImportResult>(
+    ipcMain,
+    IPC_CHANNELS.CONFIG_IMPORT_BUNDLE,
+    ConfigBundleFileInputSchema,
+    async (input) => {
+      let targetPath = isTestMode ? input?.filePath : undefined
+      if (!targetPath) {
+        const win = getMainWindow()
+        const dialogOptions = {
+          title: 'Import HomeOS Backup',
+          properties: ['openFile' as const],
+          filters: [{ name: 'HomeOS Backup (JSON)', extensions: ['json'] }]
+        }
+        const picked = win
+          ? await dialog.showOpenDialog(win, dialogOptions)
+          : await dialog.showOpenDialog(dialogOptions)
+        if (picked.canceled || picked.filePaths.length === 0) {
+          return { canceled: true, importedServices: 0, importedTrustedHosts: 0 }
+        }
+        targetPath = picked.filePaths[0]
+      }
+
+      const raw = fs.readFileSync(targetPath, 'utf8')
+      let parsedBundle
+      try {
+        parsedBundle = parseConfigBundle(raw)
+      } catch (err) {
+        throw new IpcAppError(
+          'VALIDATION_ERROR',
+          err instanceof Error ? err.message : 'Invalid backup file.'
+        )
+      }
+
+      const backup = getCurrentSettings().backupOnSave
+      const savedSettings = settingsStore.save(parsedBundle.appSettings, { backup })
+      setCurrentSettings(savedSettings)
+      viewManager.setMaxWarmViews(savedSettings.maxWarmViews)
+
+      const win = getMainWindow()
+      if (win && !win.isDestroyed()) {
+        await effects.applyAll(win.webContents, savedSettings)
+      }
+
+      const savedServices = servicesStore.save(parsedBundle.servicesConfig, { backup })
+      const savedHosts = tlsTrustStore.replaceAll(parsedBundle.trustedHosts, { backup })
+      const stats = computeServicesStats(savedServices)
+
+      logger.info(
+        `Imported configuration backup from "${targetPath}" (${stats.totalServices} services, ${savedHosts.length} trusted hosts)`
+      )
+
+      return {
+        canceled: false,
+        filePath: targetPath,
+        importedServices: stats.totalServices,
+        importedTrustedHosts: savedHosts.length
+      }
+    }
+  )
+
+  registerIpcHandler<void, DiagnosticsReport>(
+    ipcMain,
+    IPC_CHANNELS.DIAGNOSTICS_GET_REPORT,
+    null,
+    () => {
+      const win = getMainWindow()
+      const mem = process.memoryUsage()
+      const toMb = (bytes: number): number => Math.round((bytes / (1024 * 1024)) * 10) / 10
+      return {
+        appInfo: {
+          name: app.getName(),
+          version: app.getVersion(),
+          platform: process.platform,
+          arch: process.arch,
+          isElectron: true,
+          userDataPath: app.getPath('userData'),
+          isKiosk: win ? win.isKiosk() : false
+        },
+        electronVersion: process.versions.electron ?? 'unknown',
+        chromeVersion: process.versions.chrome ?? 'unknown',
+        nodeVersion: process.versions.node ?? 'unknown',
+        memoryUsageMb: {
+          rss: toMb(mem.rss),
+          heapUsed: toMb(mem.heapUsed),
+          heapTotal: toMb(mem.heapTotal)
+        },
+        warmViewCount: viewManager.getPoolStatus().warmServiceIds.length,
+        logFilePath: logger.getLogFilePath(),
+        recentLogs: logger.readRecentLines(30)
+      }
+    }
   )
 
   // --- Auto-Updater ---
@@ -467,5 +668,25 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
   registerIpcHandler<void, boolean>(ipcMain, IPC_CHANNELS.APP_GET_FULLSCREEN, null, () => {
     const win = getMainWindow()
     return win ? win.isFullScreen() : false
+  })
+
+  registerIpcHandler<void, void>(ipcMain, IPC_CHANNELS.APP_WINDOW_MINIMIZE, null, () => {
+    getMainWindow()?.minimize()
+  })
+
+  registerIpcHandler<void, boolean>(ipcMain, IPC_CHANNELS.APP_WINDOW_TOGGLE_MAXIMIZE, null, () => {
+    const win = getMainWindow()
+    if (!win) return false
+    if (win.isMaximized()) {
+      win.unmaximize()
+      return false
+    }
+    win.maximize()
+    return true
+  })
+
+  registerIpcHandler<void, boolean>(ipcMain, IPC_CHANNELS.APP_WINDOW_GET_MAXIMIZED, null, () => {
+    const win = getMainWindow()
+    return win ? win.isMaximized() : false
   })
 }

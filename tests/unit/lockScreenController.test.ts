@@ -164,4 +164,53 @@ describe('LockScreenController', () => {
     expect(fs.readdirSync(configDir).some((f) => f.includes('.corrupt.'))).toBe(true)
     controller.dispose()
   })
+
+  it('supports protectAdminActions, pinPadMode, and verifyPassword without changing isLocked', () => {
+    const controller = createLockScreenController(tempDir, {
+      now: () => fakeNow,
+      backoffScheduleMs: [5_000]
+    })
+    controller.load()
+
+    expect(() =>
+      controller.updateSettings({ protectAdminActions: true })
+    ).toThrow(/password is required/i)
+
+    const updated = controller.updateSettings({
+      newPassword: '2468',
+      protectAdminActions: true,
+      pinPadMode: true
+    })
+    expect(updated.protectAdminActions).toBe(true)
+    expect(updated.pinPadMode).toBe(true)
+    expect(updated.isLocked).toBe(false)
+
+    // Wrong password increments attempts and locks out on 3rd strike without locking full screen
+    expect(controller.verifyPassword('0000').unlocked).toBe(false)
+    expect(controller.verifyPassword('1111').unlocked).toBe(false)
+    const strike3 = controller.verifyPassword('2222')
+    expect(strike3.unlocked).toBe(false)
+    expect(strike3.retryAfterMs).toBe(5_000)
+    expect(controller.getPublicState().isLocked).toBe(false)
+
+    // After backoff, verify succeeds without changing isLocked
+    fakeNow += 6_000
+    const ok = controller.verifyPassword('2468')
+    expect(ok.unlocked).toBe(true)
+    expect(ok.state.isLocked).toBe(false)
+    expect(ok.state.failedAttempts).toBe(0)
+
+    // Disabling protectAdminActions requires current password
+    expect(() =>
+      controller.updateSettings({ protectAdminActions: false, currentPassword: 'wrong' })
+    ).toThrow(/incorrect/i)
+
+    const cleared = controller.updateSettings({
+      clearPassword: true,
+      currentPassword: '2468'
+    })
+    expect(cleared.hasPassword).toBe(false)
+    expect(cleared.protectAdminActions).toBe(false)
+    controller.dispose()
+  })
 })

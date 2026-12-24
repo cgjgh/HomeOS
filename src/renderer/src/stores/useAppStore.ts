@@ -8,6 +8,7 @@ import {
   type UpdateAppSettingsInput
 } from '@shared/schemas'
 import { getHomeOsApi } from '@/lib/homeosClient'
+import { useLockStore } from './useLockStore'
 
 export type DialogId =
   | 'app-settings'
@@ -26,10 +27,13 @@ export interface AppState {
   recoveredFromCorruption: boolean
   recoveryMessage: string | null
   isFullscreen: boolean
+  isMaximized: boolean
+  zenMode: boolean
   requiresRestart: boolean
   restartReasons: RestartReason[]
   searchQuery: string
   activeDialog: DialogId
+  pendingProtectedDialog: Exclude<DialogId, null> | null
 
   initialize: () => Promise<void>
   updateSettings: (patch: UpdateAppSettingsInput) => Promise<boolean>
@@ -38,9 +42,17 @@ export interface AppState {
   toggleTheme: () => Promise<boolean>
   setSearchQuery: (query: string) => void
   openDialog: (dialog: Exclude<DialogId, null>) => void
+  requestProtectedDialog: (dialog: Exclude<DialogId, null>) => void
+  resolveProtectedDialog: () => void
+  cancelProtectedDialog: () => void
   closeDialog: () => void
   toggleFullscreen: () => Promise<void>
   setFullscreen: (isFullscreen: boolean) => void
+  minimizeWindow: () => Promise<void>
+  toggleMaximizeWindow: () => Promise<void>
+  setMaximized: (isMaximized: boolean) => void
+  setZenMode: (zenMode: boolean) => void
+  toggleZenMode: () => void
   clearError: () => void
 }
 
@@ -61,19 +73,23 @@ export const useAppStore = create<AppState>((set, get) => ({
   recoveredFromCorruption: false,
   recoveryMessage: null,
   isFullscreen: false,
+  isMaximized: false,
+  zenMode: false,
   requiresRestart: false,
   restartReasons: [],
   searchQuery: '',
   activeDialog: null,
+  pendingProtectedDialog: null,
 
   initialize: async () => {
     set({ loading: true, error: null })
     try {
       const api = getHomeOsApi()
-      const [infoRes, settingsRes, fullscreenRes] = await Promise.all([
+      const [infoRes, settingsRes, fullscreenRes, maximizedRes] = await Promise.all([
         api.getAppInfo(),
         api.loadSettings(),
-        api.getFullscreen()
+        api.getFullscreen(),
+        api.getWindowMaximized()
       ])
 
       if (!infoRes.ok) {
@@ -91,6 +107,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         recoveredFromCorruption: settingsRes.data.recovered,
         recoveryMessage: settingsRes.data.recoveryMessage ?? null,
         isFullscreen: fullscreenRes.ok ? fullscreenRes.data : false,
+        isMaximized: maximizedRes.ok ? maximizedRes.data : false,
         initialized: true,
         loading: false
       })
@@ -165,7 +182,20 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   setSearchQuery: (query) => set({ searchQuery: query }),
-  openDialog: (dialog) => set({ activeDialog: dialog }),
+  openDialog: (dialog) => set({ activeDialog: dialog, pendingProtectedDialog: null }),
+  requestProtectedDialog: (dialog) => {
+    const lock = useLockStore.getState()
+    if (lock.protectAdminActions && lock.hasPassword) {
+      set({ pendingProtectedDialog: dialog })
+      return
+    }
+    set({ activeDialog: dialog, pendingProtectedDialog: null })
+  },
+  resolveProtectedDialog: () => {
+    const pending = get().pendingProtectedDialog
+    set({ activeDialog: pending, pendingProtectedDialog: null })
+  },
+  cancelProtectedDialog: () => set({ pendingProtectedDialog: null }),
   closeDialog: () => set({ activeDialog: null }),
 
   toggleFullscreen: async () => {
@@ -185,5 +215,25 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   setFullscreen: (isFullscreen) => set({ isFullscreen }),
+  minimizeWindow: async () => {
+    try {
+      await getHomeOsApi().minimizeWindow()
+    } catch (error) {
+      set({ error: error instanceof Error ? error.message : 'Failed to minimize window' })
+    }
+  },
+  toggleMaximizeWindow: async () => {
+    try {
+      const result = await getHomeOsApi().toggleMaximizeWindow()
+      if (result.ok) {
+        set({ isMaximized: result.data })
+      }
+    } catch (error) {
+      set({ error: error instanceof Error ? error.message : 'Failed to toggle maximize window' })
+    }
+  },
+  setMaximized: (isMaximized) => set({ isMaximized }),
+  setZenMode: (zenMode) => set({ zenMode }),
+  toggleZenMode: () => set((state) => ({ zenMode: !state.zenMode })),
   clearError: () => set({ error: null })
 }))

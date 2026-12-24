@@ -88,4 +88,23 @@ describe('NetworkSettingsDialog', () => {
       )
     })
   })
+
+  it('auto-scans Wi-Fi on open, shows MAC address, and toggles password visibility', async () => {
+    const api = createMockHomeOsApi()
+    const user = userEvent.setup()
+    render(<App />)
+
+    await user.click(within(await screen.findByTestId('sidebar')).getByRole('button', { name: 'Network Settings' }))
+    const dialog = await screen.findByTestId('network-settings-dialog')
+
+    await waitFor(() => {
+      expect(api.scanWifi).toHaveBeenCalledWith('wlan0')
+    })
+    expect(dialog).toHaveTextContent('MAC: aa:bb:cc:dd:ee:01')
+
+    const pwInput = within(dialog).getByPlaceholderText('Optional for open networks')
+    expect(pwInput).toHaveAttribute('type', 'password')
+    await user.click(within(dialog).getByRole('button', { name: 'Show Wi-Fi password' }))
+    expect(pwInput).toHaveAttribute('type', 'text')
+  })
 })

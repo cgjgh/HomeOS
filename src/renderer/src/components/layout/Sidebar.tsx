@@ -8,7 +8,7 @@ export function Sidebar(): React.JSX.Element {
   const collapsed = useAppStore((s) => s.settings.sidebarCollapsed)
   const appInfo = useAppStore((s) => s.appInfo)
   const activeDialog = useAppStore((s) => s.activeDialog)
-  const openDialog = useAppStore((s) => s.openDialog)
+  const requestProtectedDialog = useAppStore((s) => s.requestProtectedDialog)
 
   const config = useServicesStore((s) => s.config)
   const activeServiceId = useServicesStore((s) => s.activeServiceId)
@@ -117,7 +117,7 @@ export function Sidebar(): React.JSX.Element {
       >
         <button
           type="button"
-          onClick={() => openDialog('service-manager')}
+          onClick={() => requestProtectedDialog('service-manager')}
           aria-label="Manage Services"
           title="Manage Services"
           className={cn(
@@ -132,7 +132,7 @@ export function Sidebar(): React.JSX.Element {
 
         <button
           type="button"
-          onClick={() => openDialog('keyboard-settings')}
+          onClick={() => requestProtectedDialog('keyboard-settings')}
           aria-label="Keyboard Settings"
           title="Keyboard Settings"
           className={cn(
@@ -147,7 +147,7 @@ export function Sidebar(): React.JSX.Element {
 
         <button
           type="button"
-          onClick={() => openDialog('network-settings')}
+          onClick={() => requestProtectedDialog('network-settings')}
           aria-label="Network Settings"
           title="Network Settings"
           className={cn(
@@ -162,7 +162,7 @@ export function Sidebar(): React.JSX.Element {
 
         <button
           type="button"
-          onClick={() => openDialog('app-settings')}
+          onClick={() => requestProtectedDialog('app-settings')}
           aria-label="App Settings"
           title="App Settings"
           className={cn(
@@ -177,7 +177,7 @@ export function Sidebar(): React.JSX.Element {
 
         <button
           type="button"
-          onClick={() => openDialog('power-controls')}
+          onClick={() => requestProtectedDialog('power-controls')}
           aria-label="Power Controls"
           title="Power Controls"
           className={cn(

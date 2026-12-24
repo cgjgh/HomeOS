@@ -89,4 +89,22 @@ describe('ShellLayout', () => {
 
     expect(useAppStore.getState().searchQuery).toBe('node-red')
   })
+
+  it('renders windowed frameless controls and TopBar telemetry chip when not kiosk', async () => {
+    const api = createMockHomeOsApi()
+    const user = userEvent.setup()
+    render(<App />)
+
+    const controls = await screen.findByTestId('window-controls')
+    expect(controls).toBeInTheDocument()
+    expect(screen.getByTestId('topbar-stats-chip')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Minimize window' }))
+    await user.click(screen.getByRole('button', { name: 'Maximize window' }))
+    await user.click(screen.getByRole('button', { name: 'Close window' }))
+
+    expect(api.minimizeWindow).toHaveBeenCalledTimes(1)
+    expect(api.toggleMaximizeWindow).toHaveBeenCalledTimes(1)
+    expect(api.quit).toHaveBeenCalledTimes(1)
+  })
 })

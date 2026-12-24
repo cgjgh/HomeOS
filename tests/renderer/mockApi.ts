@@ -122,6 +122,7 @@ export function createMockHomeOsApi(
   let currentServices: ServicesConfig = structuredClone(initialServices)
   let trustedHosts: TrustedHostEntry[] = structuredClone(initialTrustedHosts)
   let fullscreen = false
+  let maximized = false
   let mockPassword: string | null = null
   const updaterState: UpdaterState = { status: 'unsupported', currentVersion: '0.1.0' }
   let lockState: LockScreenPublicState = {
@@ -130,6 +131,8 @@ export function createMockHomeOsApi(
     isLocked: false,
     timeoutMs: 300_000,
     lockOnSuspend: true,
+    protectAdminActions: false,
+    pinPadMode: false,
     failedAttempts: 0,
     lockoutUntil: null
   }
@@ -226,6 +229,19 @@ export function createMockHomeOsApi(
         }
       }
     }),
+    importServicesFile: vi.fn(async (filePath) => ({
+      ok: true as const,
+      data: {
+        canceled: false,
+        filePath: filePath ?? 'C:\\mock\\import.yaml',
+        rawYaml: dumpYaml(DEFAULT_SERVICES_CONFIG),
+        validation: {
+          valid: true,
+          data: structuredClone(DEFAULT_SERVICES_CONFIG),
+          stats: computeServicesStats(DEFAULT_SERVICES_CONFIG)
+        }
+      }
+    })),
     showView: vi.fn(async (input) => {
       const existing = viewStates.get(input.serviceId)
       const state: ViewState = existing ?? {
@@ -236,7 +252,14 @@ export function createMockHomeOsApi(
         canGoBack: false,
         canGoForward: false,
         error: null,
-        certError: null
+        certError: null,
+        zoomFactor: input.zoomFactor ?? 1,
+        crashed: false,
+        crashReason: null,
+        unresponsive: false
+      }
+      if (input.zoomFactor !== undefined) {
+        state.zoomFactor = input.zoomFactor
       }
       viewStates.set(input.serviceId, state)
       poolStatus = {
@@ -260,7 +283,23 @@ export function createMockHomeOsApi(
     }),
     navigateView: vi.fn(async (serviceId, _action) => {
       const existing = viewStates.get(serviceId) ?? null
+      if (existing?.crashed) {
+        const recovered: ViewState = { ...existing, crashed: false, crashReason: null, unresponsive: false }
+        viewStates.set(serviceId, recovered)
+        return { ok: true as const, data: { ...recovered } }
+      }
       return { ok: true as const, data: existing ? { ...existing } : null }
+    }),
+    setViewZoom: vi.fn(async (serviceId, zoomFactor) => {
+      const existing = viewStates.get(serviceId)
+      if (!existing) return { ok: true as const, data: null }
+      const next: ViewState = { ...existing, zoomFactor: Number(Math.max(0.5, Math.min(2.0, zoomFactor)).toFixed(2)) }
+      viewStates.set(serviceId, next)
+      return { ok: true as const, data: { ...next } }
+    }),
+    clearViewSession: vi.fn(async (serviceId) => {
+      const existing = viewStates.get(serviceId) ?? null
+      return { ok: true as const, data: existing ? { ...existing, error: null, certError: null } : null }
     }),
     destroyView: vi.fn(async (serviceId) => {
       viewStates.delete(serviceId)
@@ -301,7 +340,12 @@ export function createMockHomeOsApi(
     onViewInputBlur: vi.fn(() => () => undefined),
     getLockState: vi.fn(async () => ({ ok: true as const, data: { ...lockState } })),
     updateLockSettings: vi.fn(async (input: UpdateLockSettingsInput) => {
-      if (mockPassword && (input.newPassword || (lockState.isEnabled && input.isEnabled === false))) {
+      const needsAuth =
+        Boolean(input.newPassword) ||
+        input.clearPassword === true ||
+        (lockState.isEnabled && input.isEnabled === false) ||
+        (lockState.protectAdminActions && input.protectAdminActions === false)
+      if (mockPassword && needsAuth) {
         if (input.currentPassword !== mockPassword) {
           return {
             ok: false as const,
@@ -309,10 +353,16 @@ export function createMockHomeOsApi(
           }
         }
       }
-      if (input.newPassword) {
+      if (input.clearPassword) {
+        mockPassword = null
+      } else if (input.newPassword) {
         mockPassword = input.newPassword
       }
-      if (input.isEnabled && !mockPassword) {
+      const nextEnabled = input.clearPassword ? false : (input.isEnabled ?? lockState.isEnabled)
+      const nextProtectAdmin = input.clearPassword
+        ? false
+        : (input.protectAdminActions ?? lockState.protectAdminActions)
+      if (nextEnabled && !mockPassword) {
         return {
           ok: false as const,
           error: {
@@ -321,12 +371,24 @@ export function createMockHomeOsApi(
           }
         }
       }
+      if (nextProtectAdmin && !mockPassword) {
+        return {
+          ok: false as const,
+          error: {
+            code: 'VALIDATION_ERROR',
+            message: 'A password is required to protect admin actions.'
+          }
+        }
+      }
       lockState = {
         ...lockState,
-        isEnabled: input.isEnabled ?? lockState.isEnabled,
+        isEnabled: nextEnabled,
         timeoutMs: input.timeoutMs ?? lockState.timeoutMs,
         lockOnSuspend: input.lockOnSuspend ?? lockState.lockOnSuspend,
-        hasPassword: Boolean(mockPassword)
+        protectAdminActions: nextProtectAdmin,
+        pinPadMode: input.pinPadMode ?? lockState.pinPadMode,
+        hasPassword: Boolean(mockPassword),
+        isLocked: input.clearPassword ? false : lockState.isLocked
       }
       return { ok: true as const, data: { ...lockState } }
     }),
@@ -358,6 +420,21 @@ export function createMockHomeOsApi(
         }
       }
     }),
+    verifyLockPassword: vi.fn(async (password: string) => {
+      if (password === mockPassword) {
+        lockState = { ...lockState, failedAttempts: 0, lockoutUntil: null }
+        return { ok: true as const, data: { unlocked: true, state: { ...lockState } } }
+      }
+      lockState = { ...lockState, failedAttempts: lockState.failedAttempts + 1 }
+      return {
+        ok: true as const,
+        data: {
+          unlocked: false,
+          state: { ...lockState },
+          error: 'Incorrect password. Please try again.'
+        }
+      }
+    }),
     reportUserActivity: vi.fn(),
     onLockStateChanged: vi.fn(() => () => undefined),
     getSystemStats: vi.fn(async () => ({ ok: true as const, data: MOCK_SYSTEM_STATS })),
@@ -369,6 +446,32 @@ export function createMockHomeOsApi(
     powerAction: vi.fn(async (action) => ({
       ok: true as const,
       data: { action, dryRun: true, message: `Simulated ${action} (dry-run test mode).` }
+    })),
+    exportConfigBundle: vi.fn(async (filePath) => ({
+      ok: true as const,
+      data: { canceled: false, filePath: filePath ?? 'C:\\mock\\homeos-backup.json' }
+    })),
+    importConfigBundle: vi.fn(async (filePath) => ({
+      ok: true as const,
+      data: {
+        canceled: false,
+        filePath: filePath ?? 'C:\\mock\\homeos-backup.json',
+        importedServices: 6,
+        importedTrustedHosts: 1
+      }
+    })),
+    getDiagnosticsReport: vi.fn(async () => ({
+      ok: true as const,
+      data: {
+        appInfo: MOCK_APP_INFO,
+        electronVersion: '35.1.0',
+        chromeVersion: '134.0.0.0',
+        nodeVersion: '22.14.0',
+        memoryUsageMb: { rss: 120.5, heapUsed: 42.1, heapTotal: 64.0 },
+        warmViewCount: poolStatus.warmServiceIds.length,
+        logFilePath: 'C:\\mock\\homeos\\logs\\homeos.log',
+        recentLogs: ['[2026-12-24T00:00:00.000Z] [INFO] HomeOS v0.1.0 starting (win32/x64)']
+      }
     })),
     getUpdaterState: vi.fn(async () => ({ ok: true as const, data: { ...updaterState } })),
     checkForUpdates: vi.fn(async () => ({ ok: true as const, data: { ...updaterState } })),
@@ -384,7 +487,14 @@ export function createMockHomeOsApi(
       return { ok: true as const, data: fullscreen }
     }),
     getFullscreen: vi.fn(async () => ({ ok: true as const, data: fullscreen })),
-    onFullscreenChanged: vi.fn(() => () => undefined)
+    onFullscreenChanged: vi.fn(() => () => undefined),
+    minimizeWindow: vi.fn(async () => ({ ok: true as const, data: undefined })),
+    toggleMaximizeWindow: vi.fn(async () => {
+      maximized = !maximized
+      return { ok: true as const, data: maximized }
+    }),
+    getWindowMaximized: vi.fn(async () => ({ ok: true as const, data: maximized })),
+    onWindowMaximizedChanged: vi.fn(() => () => undefined)
   }
 
   window.homeos = api

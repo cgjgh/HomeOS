@@ -102,4 +102,46 @@ describe('AppSettingsDialog', () => {
       expect(api.revokeTlsHost).toHaveBeenCalledWith('10.0.60.120')
     })
   })
+
+  it('updates startup service, toggles diagnostics, and supports removing lock password', async () => {
+    const api = createMockHomeOsApi()
+    const user = userEvent.setup()
+    render(<App />)
+
+    await user.click(await screen.findByRole('button', { name: 'App Settings' }))
+    await screen.findByRole('dialog')
+
+    await user.selectOptions(screen.getByLabelText('Startup View'), 'plex')
+    await waitFor(() => {
+      expect(api.updateSettings).toHaveBeenCalledWith({ startupServiceId: 'plex' })
+    })
+
+    await user.click(screen.getByRole('button', { name: 'View Diagnostics' }))
+    const diag = await screen.findByTestId('diagnostics-panel')
+    expect(diag).toHaveTextContent('Electron: 35.1.0')
+    expect(diag).toHaveTextContent('HomeOS v0.1.0 starting')
+
+    await user.click(screen.getByRole('button', { name: 'Export Backup' }))
+    await user.click(screen.getByRole('button', { name: 'Import Backup' }))
+    expect(api.exportConfigBundle).toHaveBeenCalledTimes(1)
+    expect(api.importConfigBundle).toHaveBeenCalledTimes(1)
+
+    // Set and then remove lock password
+    await user.type(screen.getByLabelText('New Password'), '5678')
+    await user.type(screen.getByLabelText('Confirm Password'), '5678')
+    await user.click(screen.getByRole('button', { name: 'Save Lock Settings' }))
+    await waitFor(() => {
+      expect(screen.getByTestId('lock-clear-password-btn')).toBeInTheDocument()
+    })
+
+    await user.type(screen.getByLabelText('Current Password'), '5678')
+    await user.click(screen.getByTestId('lock-clear-password-btn'))
+    await waitFor(() => {
+      expect(api.updateLockSettings).toHaveBeenCalledWith({
+        currentPassword: '5678',
+        clearPassword: true
+      })
+    })
+    expect(screen.getByTestId('lock-settings-status')).toHaveTextContent(/removed/i)
+  })
 })

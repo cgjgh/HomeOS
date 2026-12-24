@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { Icon } from '@iconify/react'
 import { useLockStore } from '@/stores/useLockStore'
 import { useSystemStore } from '@/stores/useSystemStore'
@@ -26,15 +26,24 @@ export function SystemStatsStrip(): React.JSX.Element {
   const statsLoading = useSystemStore((s) => s.statsLoading)
   const fetchStats = useSystemStore((s) => s.fetchStats)
   const isLocked = useLockStore((s) => s.isLocked)
+  const [copiedIp, setCopiedIp] = useState(false)
 
   useEffect(() => {
-    if (isLocked) return
+    if (isLocked || stats !== null) return
     void fetchStats()
-    const timer = window.setInterval(() => {
-      void fetchStats()
-    }, 5000)
-    return () => window.clearInterval(timer)
-  }, [isLocked, fetchStats])
+  }, [isLocked, stats, fetchStats])
+
+  const handleCopyIp = async (): Promise<void> => {
+    const ip = stats?.network?.ip4
+    if (!ip) return
+    try {
+      await navigator.clipboard.writeText(ip)
+      setCopiedIp(true)
+      window.setTimeout(() => setCopiedIp(false), 1500)
+    } catch {
+      // Clipboard may be unavailable in restricted environments
+    }
+  }
 
   const cpuValue = stats?.cpu ? `${stats.cpu.usagePercent}%` : '—'
   const cpuDetail = stats?.cpu?.temperatureC !== null && stats?.cpu?.temperatureC !== undefined
@@ -69,7 +78,35 @@ export function SystemStatsStrip(): React.JSX.Element {
       <StatTile icon="lucide:cpu" label="CPU" value={cpuValue} detail={cpuDetail} />
       <StatTile icon="lucide:memory-stick" label="RAM" value={ramValue} detail={ramDetail} />
       <StatTile icon="lucide:hard-drive" label="Disk" value={diskValue} detail={diskDetail} />
-      <StatTile icon="lucide:wifi" label="Network" value={netValue} detail={netDetail} />
+      <div
+        className="flex flex-col justify-between rounded-2xl border px-3.5 py-2.5"
+        style={{
+          backgroundColor: 'var(--bg-surface)',
+          borderColor: 'var(--border-subtle)'
+        }}
+      >
+        <div className="flex items-center justify-between gap-1">
+          <div className="flex items-center gap-1.5 text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
+            <Icon icon="lucide:wifi" className="h-3.5 w-3.5" style={{ color: 'var(--accent)' }} />
+            Network
+          </div>
+          {stats?.network?.ip4 && (
+            <button
+              type="button"
+              onClick={() => void handleCopyIp()}
+              aria-label="Copy IP address"
+              className="cursor-pointer rounded px-1.5 py-0.5 text-[10px] font-medium hover:bg-[var(--bg-hover)]"
+              style={{ color: copiedIp ? 'var(--success)' : 'var(--text-muted)' }}
+            >
+              {copiedIp ? 'Copied' : 'Copy IP'}
+            </button>
+          )}
+        </div>
+        <div className="mt-0.5 truncate text-sm font-semibold tabular-nums">{netValue}</div>
+        <div className="truncate text-[11px]" style={{ color: 'var(--text-secondary)' }} title={netDetail}>
+          {netDetail}
+        </div>
+      </div>
       <div
         className="col-span-2 flex items-center justify-between gap-2 rounded-2xl border px-3.5 py-2.5 sm:col-span-1"
         style={{

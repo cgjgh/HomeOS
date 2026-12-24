@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import { Icon } from '@iconify/react'
 import { normalizeHostKey, type ViewBounds } from '@shared/viewsSchemas'
 import { findServiceById } from '@/lib/servicesFilter'
+import { useAppStore } from '@/stores/useAppStore'
 import { useServicesStore } from '@/stores/useServicesStore'
 import { useViewStore } from '@/stores/useViewStore'
 
@@ -20,10 +21,14 @@ export function ServiceStage(): React.JSX.Element {
   const viewportRef = useRef<HTMLDivElement | null>(null)
   const mountedServiceIdRef = useRef<string | null>(null)
 
+  const zenMode = useAppStore((s) => s.zenMode)
+  const setZenMode = useAppStore((s) => s.setZenMode)
+
   const config = useServicesStore((s) => s.config)
   const activeServiceId = useServicesStore((s) => s.activeServiceId)
   const selectService = useServicesStore((s) => s.selectService)
   const togglePin = useServicesStore((s) => s.togglePin)
+  const setServiceZoom = useServicesStore((s) => s.setServiceZoom)
 
   const viewStates = useViewStore((s) => s.viewStates)
   const poolStatus = useViewStore((s) => s.poolStatus)
@@ -32,6 +37,8 @@ export function ServiceStage(): React.JSX.Element {
   const hideViews = useViewStore((s) => s.hideViews)
   const setViewBounds = useViewStore((s) => s.setViewBounds)
   const navigateView = useViewStore((s) => s.navigateView)
+  const setViewZoom = useViewStore((s) => s.setViewZoom)
+  const clearViewSession = useViewStore((s) => s.clearViewSession)
   const trustHost = useViewStore((s) => s.trustHost)
 
   const match = activeServiceId ? findServiceById(config, activeServiceId) : null
@@ -39,6 +46,7 @@ export function ServiceStage(): React.JSX.Element {
 
   const serviceId = match?.service.id ?? null
   const serviceUrl = match?.service.url ?? null
+  const serviceZoom = match?.service.zoomFactor ?? 1
 
   // Mount & sync active WebContentsView with viewport bounds
   useEffect(() => {
@@ -46,7 +54,7 @@ export function ServiceStage(): React.JSX.Element {
 
     mountedServiceIdRef.current = serviceId
     const initialBounds = measureBounds(viewportRef.current)
-    void showView({ serviceId, url: serviceUrl, bounds: initialBounds })
+    void showView({ serviceId, url: serviceUrl, bounds: initialBounds, zoomFactor: serviceZoom })
 
     const syncBounds = (): void => {
       const bounds = measureBounds(viewportRef.current)
@@ -67,7 +75,7 @@ export function ServiceStage(): React.JSX.Element {
       window.removeEventListener('resize', syncBounds)
       resizeObserver?.disconnect()
     }
-  }, [serviceId, serviceUrl, showView, setViewBounds])
+  }, [serviceId, serviceUrl, serviceZoom, showView, setViewBounds])
 
   // Hide views only when leaving ServiceStage completely
   useEffect(() => {
@@ -98,7 +106,15 @@ export function ServiceStage(): React.JSX.Element {
     ? trustedHosts.some((entry) => entry.host === normalizeHostKey(displayUrl))
     : false
   const hasCertError = Boolean(viewState?.certError)
-  const hasLoadError = Boolean(viewState?.error) && !hasCertError
+  const hasCrashed = Boolean(viewState?.crashed)
+  const hasLoadError = Boolean(viewState?.error) && !hasCertError && !hasCrashed
+  const currentZoom = viewState?.zoomFactor ?? service.zoomFactor ?? 1
+
+  const applyZoom = (nextZoom: number): void => {
+    const clamped = Number(Math.max(0.5, Math.min(2.0, nextZoom)).toFixed(2))
+    void setViewZoom(service.id, clamped)
+    void setServiceZoom(group.id, service.id, clamped)
+  }
 
   const handleTrustAndRetry = async (): Promise<void> => {
     if (!viewState?.certError) return
@@ -115,6 +131,7 @@ export function ServiceStage(): React.JSX.Element {
   return (
     <div className="flex h-full flex-col">
       {/* Embedded Navigation Toolbar */}
+      {!zenMode && (
       <div
         data-testid="service-toolbar"
         className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-3 py-2"
@@ -209,9 +226,67 @@ export function ServiceStage(): React.JSX.Element {
         </div>
 
         <div className="flex items-center gap-1.5">
+          <div
+            className="hidden items-center rounded-xl border sm:flex"
+            style={{
+              backgroundColor: 'var(--bg-elevated)',
+              borderColor: 'var(--border-subtle)'
+            }}
+          >
+            <button
+              type="button"
+              aria-label="Zoom out"
+              disabled={currentZoom <= 0.5}
+              onClick={() => applyZoom(currentZoom - 0.1)}
+              className="flex h-9 w-8 cursor-pointer items-center justify-center rounded-l-xl hover:bg-[var(--bg-hover)] disabled:opacity-35"
+            >
+              <Icon icon="lucide:minus" className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              data-testid="zoom-reset-button"
+              aria-label="Reset zoom"
+              onClick={() => applyZoom(1)}
+              className="flex h-9 min-w-12 cursor-pointer items-center justify-center px-1.5 text-[11px] font-medium tabular-nums hover:bg-[var(--bg-hover)]"
+            >
+              {Math.round(currentZoom * 100)}%
+            </button>
+            <button
+              type="button"
+              aria-label="Zoom in"
+              disabled={currentZoom >= 2.0}
+              onClick={() => applyZoom(currentZoom + 0.1)}
+              className="flex h-9 w-8 cursor-pointer items-center justify-center rounded-r-xl hover:bg-[var(--bg-hover)] disabled:opacity-35"
+            >
+              <Icon icon="lucide:plus" className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          <button
+            type="button"
+            aria-label="Clear service session"
+            title="Clear cookies & cache for this service"
+            onClick={() => void clearViewSession(service.id)}
+            className="touch-target flex cursor-pointer items-center justify-center rounded-xl border hover:bg-[var(--bg-hover)]"
+            style={{ borderColor: 'var(--border-subtle)' }}
+          >
+            <Icon icon="lucide:eraser" className="h-4 w-4" />
+          </button>
+
+          <button
+            type="button"
+            aria-label="Enter focus mode"
+            title="Focus Mode (hide chrome)"
+            onClick={() => setZenMode(true)}
+            className="touch-target flex cursor-pointer items-center justify-center rounded-xl border hover:bg-[var(--bg-hover)]"
+            style={{ borderColor: 'var(--border-subtle)' }}
+          >
+            <Icon icon="lucide:maximize-2" className="h-4 w-4" />
+          </button>
+
           <span
             data-testid="pool-status-badge"
-            className="hidden rounded-lg border px-2.5 py-1.5 text-[11px] font-medium lg:inline-flex"
+            className="hidden rounded-lg border px-2.5 py-1.5 text-[11px] font-medium xl:inline-flex"
             style={{
               backgroundColor: 'var(--bg-elevated)',
               borderColor: 'var(--border-subtle)',
@@ -234,6 +309,24 @@ export function ServiceStage(): React.JSX.Element {
           </button>
         </div>
       </div>
+      )}
+
+      {viewState?.unresponsive && !hasCrashed && (
+        <div
+          role="alert"
+          data-testid="view-unresponsive-banner"
+          className="flex shrink-0 items-center justify-between gap-2 border-b border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs text-amber-300"
+        >
+          <span>This service page is currently unresponsive.</span>
+          <button
+            type="button"
+            onClick={() => void navigateView(service.id, 'force-reload')}
+            className="cursor-pointer rounded-md border border-amber-500/40 px-2 py-0.5 text-[11px] font-medium hover:bg-amber-500/20"
+          >
+            Force Reload
+          </button>
+        </div>
+      )}
 
       {/* Loading progress strip */}
       <div className="h-0.5 w-full overflow-hidden" style={{ backgroundColor: 'var(--bg-app)' }}>
@@ -303,6 +396,48 @@ export function ServiceStage(): React.JSX.Element {
                   className="touch-target cursor-pointer rounded-xl bg-amber-500 px-4 text-sm font-semibold text-zinc-950 hover:bg-amber-400"
                 >
                   Trust This Host & Retry
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {hasCrashed && (
+          <div
+            data-testid="view-crash-overlay"
+            role="alert"
+            className="flex h-full w-full items-center justify-center p-6"
+            style={{ backgroundColor: 'var(--bg-app)' }}
+          >
+            <div
+              className="flex w-full max-w-md flex-col items-center gap-4 rounded-2xl border border-red-500/40 p-6 text-center shadow-xl"
+              style={{ backgroundColor: 'var(--bg-surface)' }}
+            >
+              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-red-500/15 text-red-400">
+                <Icon icon="lucide:alert-triangle" className="h-6 w-6" />
+              </div>
+              <div>
+                <h2 className="text-base font-semibold">Service Renderer Crashed</h2>
+                <p className="mt-1 text-xs" style={{ color: 'var(--text-secondary)' }}>
+                  {service.name} stopped unexpectedly ({viewState?.crashReason ?? 'crashed'}).
+                </p>
+              </div>
+              <div className="flex flex-wrap justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => selectService(null)}
+                  className="touch-target cursor-pointer rounded-xl border px-4 text-sm font-medium hover:bg-[var(--bg-hover)]"
+                  style={{ borderColor: 'var(--border-subtle)' }}
+                >
+                  Dashboard
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void navigateView(service.id, 'reload')}
+                  className="touch-target cursor-pointer rounded-xl px-4 text-sm font-semibold text-white"
+                  style={{ backgroundColor: 'var(--accent)' }}
+                >
+                  Reload Service
                 </button>
               </div>
             </div>

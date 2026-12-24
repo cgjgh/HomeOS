@@ -2,9 +2,12 @@ import { useEffect, useRef } from 'react'
 import { Icon } from '@iconify/react'
 import { classifyInputType, findEditableTarget } from '@shared/inputEngine'
 import { cn } from '@/lib/cn'
+import { findServiceById } from '@/lib/servicesFilter'
+import { useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts'
 import { resolveTheme, useAppStore } from '@/stores/useAppStore'
 import { useServicesStore } from '@/stores/useServicesStore'
 import { useViewStore } from '@/stores/useViewStore'
+import { useSystemStore } from '@/stores/useSystemStore'
 import { setLastShellTarget, useKeyboardStore } from '@/stores/useKeyboardStore'
 import { useLockStore } from '@/stores/useLockStore'
 import { TopBar } from './TopBar'
@@ -18,18 +21,26 @@ import { NetworkSettingsDialog } from '@/components/settings/NetworkSettingsDial
 import { PowerControlsDialog } from '@/components/settings/PowerControlsDialog'
 import { VirtualKeyboard } from '@/components/keyboard/VirtualKeyboard'
 import { LockScreenOverlay } from '@/components/lock/LockScreenOverlay'
+import { AdminGateDialog } from '@/components/lock/AdminGateDialog'
 import { UpdateBanner } from '@/components/updater/UpdateBanner'
 
 export function ShellLayout(): React.JSX.Element {
   const lastShellInputRef = useRef<HTMLElement | null>(null)
   const lastActivitySentRef = useRef(0)
 
+  useKeyboardShortcuts()
+
   const settings = useAppStore((s) => s.settings)
   const activeDialog = useAppStore((s) => s.activeDialog)
+  const pendingProtectedDialog = useAppStore((s) => s.pendingProtectedDialog)
   const closeDialog = useAppStore((s) => s.closeDialog)
+  const cancelProtectedDialog = useAppStore((s) => s.cancelProtectedDialog)
+  const zenMode = useAppStore((s) => s.zenMode)
+  const setZenMode = useAppStore((s) => s.setZenMode)
   const appError = useAppStore((s) => s.error)
   const clearAppError = useAppStore((s) => s.clearError)
 
+  const servicesConfig = useServicesStore((s) => s.config)
   const activeServiceId = useServicesStore((s) => s.activeServiceId)
   const servicesError = useServicesStore((s) => s.error)
   const clearServicesError = useServicesStore((s) => s.clearError)
@@ -38,26 +49,49 @@ export function ShellLayout(): React.JSX.Element {
   const viewError = useViewStore((s) => s.error)
   const clearViewError = useViewStore((s) => s.clearError)
   const setOverlayHidden = useViewStore((s) => s.setOverlayHidden)
+  const fetchStats = useSystemStore((s) => s.fetchStats)
 
   const isLocked = useLockStore((s) => s.isLocked)
 
   const activeViewState = activeServiceId ? viewStates[activeServiceId] : undefined
+  const activeService = activeServiceId ? findServiceById(servicesConfig, activeServiceId)?.service : null
+  const isZenActive = zenMode && Boolean(activeServiceId)
   const shouldHideNativeView =
     activeDialog !== null ||
+    pendingProtectedDialog !== null ||
     isLocked ||
     Boolean(activeViewState?.error) ||
-    Boolean(activeViewState?.certError)
+    Boolean(activeViewState?.certError) ||
+    Boolean(activeViewState?.crashed)
 
   useEffect(() => {
     void setOverlayHidden(shouldHideNativeView)
   }, [shouldHideNativeView, setOverlayHidden])
 
+  // Exit zen mode if user returns to Dashboard
+  useEffect(() => {
+    if (!activeServiceId && zenMode) {
+      setZenMode(false)
+    }
+  }, [activeServiceId, zenMode, setZenMode])
+
+  // Poll live telemetry at shell level (paused when locked) so TopBar stays fresh
+  useEffect(() => {
+    if (isLocked) return
+    void fetchStats()
+    const timer = window.setInterval(() => {
+      void fetchStats()
+    }, 5000)
+    return () => window.clearInterval(timer)
+  }, [isLocked, fetchStats])
+
   // Close open dialogs when the screen locks
   useEffect(() => {
-    if (isLocked && activeDialog !== null) {
+    if (isLocked && (activeDialog !== null || pendingProtectedDialog !== null)) {
       closeDialog()
+      cancelProtectedDialog()
     }
-  }, [isLocked, activeDialog, closeDialog])
+  }, [isLocked, activeDialog, pendingProtectedDialog, closeDialog, cancelProtectedDialog])
 
   // Throttled user activity reporting for main-process idle lock timer
   useEffect(() => {
@@ -132,8 +166,35 @@ export function ShellLayout(): React.JSX.Element {
         color: 'var(--text-primary)'
       }}
     >
-      <TopBar />
-      <UpdateBanner />
+      {isZenActive ? (
+        <div
+          data-testid="zen-mode-bar"
+          className="flex h-8 shrink-0 items-center justify-between border-b px-3 text-xs"
+          style={{
+            backgroundColor: 'var(--bg-surface)',
+            borderColor: 'var(--border-subtle)'
+          }}
+        >
+          <span className="truncate font-medium" style={{ color: 'var(--text-secondary)' }}>
+            {activeService?.name ?? 'Service'}
+          </span>
+          <button
+            type="button"
+            aria-label="Exit focus mode"
+            onClick={() => setZenMode(false)}
+            className="flex h-6 cursor-pointer items-center gap-1.5 rounded-md border px-2.5 text-[11px] font-medium hover:bg-[var(--bg-hover)]"
+            style={{ borderColor: 'var(--border-subtle)' }}
+          >
+            <Icon icon="lucide:minimize-2" className="h-3 w-3" />
+            Exit Focus Mode
+          </button>
+        </div>
+      ) : (
+        <>
+          <TopBar />
+          <UpdateBanner />
+        </>
+      )}
 
       {bannerError && (
         <div
@@ -153,13 +214,13 @@ export function ShellLayout(): React.JSX.Element {
       )}
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        <Sidebar />
+        {!isZenActive && <Sidebar />}
         <main className="relative min-w-0 flex-1 overflow-hidden">
           {activeServiceId ? <ServiceStage /> : <DashboardView />}
         </main>
       </div>
 
-      {activeDialog === null && !isLocked && (
+      {activeDialog === null && pendingProtectedDialog === null && !isLocked && (
         <VirtualKeyboard getShellTarget={() => lastShellInputRef.current} />
       )}
 
@@ -168,6 +229,7 @@ export function ShellLayout(): React.JSX.Element {
       <KeyboardSettingsDialog />
       <NetworkSettingsDialog />
       <PowerControlsDialog />
+      <AdminGateDialog />
 
       {isLocked && <LockScreenOverlay />}
     </div>

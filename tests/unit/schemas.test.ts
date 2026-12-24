@@ -19,7 +19,8 @@ describe('shared schemas', () => {
       maxWarmViews: 4,
       keyboardShowOnFocus: true,
       keyboardAutoNumeric: true,
-      keyboardScale: 'normal'
+      keyboardScale: 'normal',
+      startupServiceId: null
     })
   })
 

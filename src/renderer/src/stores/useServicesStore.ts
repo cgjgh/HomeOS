@@ -33,6 +33,7 @@ export interface ServicesState {
   validateYaml: (rawYaml: string) => Promise<ServicesValidationResult | null>
   resetServices: () => Promise<boolean>
   togglePin: (groupId: string, serviceId: string) => Promise<boolean>
+  setServiceZoom: (groupId: string, serviceId: string, zoomFactor: number) => Promise<boolean>
   selectService: (serviceId: string | null) => void
   clearError: () => void
 }
@@ -199,6 +200,21 @@ export const useServicesStore = create<ServicesState>((set, get) => ({
         ...group,
         services: group.services.map((service) =>
           service.id === serviceId ? { ...service, pinned: !service.pinned } : service
+        )
+      }
+    })
+    return get().saveConfig({ groups: nextGroups })
+  },
+
+  setServiceZoom: async (groupId, serviceId, zoomFactor) => {
+    const clamped = Number(Math.max(0.5, Math.min(2.0, zoomFactor)).toFixed(2))
+    const current = get().config
+    const nextGroups = current.groups.map((group) => {
+      if (group.id !== groupId) return group
+      return {
+        ...group,
+        services: group.services.map((service) =>
+          service.id === serviceId ? { ...service, zoomFactor: clamped } : service
         )
       }
     })

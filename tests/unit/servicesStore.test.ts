@@ -42,7 +42,8 @@ describe('servicesStore', () => {
               url: 'https://10.0.60.120/',
               icon: 'mdi:chip',
               description: 'Main PLC',
-              pinned: true
+              pinned: true,
+              zoomFactor: 1
             }
           ]
         }

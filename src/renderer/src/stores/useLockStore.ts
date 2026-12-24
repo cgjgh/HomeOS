@@ -12,6 +12,8 @@ const DEFAULT_PUBLIC_STATE: LockScreenPublicState = {
   isLocked: false,
   timeoutMs: 300_000,
   lockOnSuspend: true,
+  protectAdminActions: false,
+  pinPadMode: false,
   failedAttempts: 0,
   lockoutUntil: null
 }
@@ -27,6 +29,7 @@ export interface LockStoreState extends LockScreenPublicState {
   ) => Promise<{ ok: boolean; error?: string }>
   lockNow: () => Promise<{ ok: boolean; error?: string }>
   unlock: (password: string) => Promise<UnlockResult>
+  verifyPassword: (password: string) => Promise<UnlockResult>
   applyStateEvent: (state: LockScreenPublicState) => void
   clearError: () => void
 }
@@ -107,6 +110,8 @@ export const useLockStore = create<LockStoreState>((set, get) => ({
           isLocked: get().isLocked,
           timeoutMs: get().timeoutMs,
           lockOnSuspend: get().lockOnSuspend,
+          protectAdminActions: get().protectAdminActions,
+          pinPadMode: get().pinPadMode,
           failedAttempts: get().failedAttempts,
           lockoutUntil: get().lockoutUntil
         }
@@ -131,6 +136,54 @@ export const useLockStore = create<LockStoreState>((set, get) => ({
           isLocked: get().isLocked,
           timeoutMs: get().timeoutMs,
           lockOnSuspend: get().lockOnSuspend,
+          protectAdminActions: get().protectAdminActions,
+          pinPadMode: get().pinPadMode,
+          failedAttempts: get().failedAttempts,
+          lockoutUntil: get().lockoutUntil
+        },
+        error: message
+      }
+    }
+  },
+
+  verifyPassword: async (password) => {
+    try {
+      const result = await getHomeOsApi().verifyLockPassword(password)
+      if (!result.ok) {
+        const state: LockScreenPublicState = {
+          isEnabled: get().isEnabled,
+          hasPassword: get().hasPassword,
+          isLocked: get().isLocked,
+          timeoutMs: get().timeoutMs,
+          lockOnSuspend: get().lockOnSuspend,
+          protectAdminActions: get().protectAdminActions,
+          pinPadMode: get().pinPadMode,
+          failedAttempts: get().failedAttempts,
+          lockoutUntil: get().lockoutUntil
+        }
+        return {
+          unlocked: false,
+          state,
+          error: result.error.message
+        }
+      }
+      set({
+        ...result.data.state,
+        error: null
+      })
+      return result.data
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Failed to verify password'
+      return {
+        unlocked: false,
+        state: {
+          isEnabled: get().isEnabled,
+          hasPassword: get().hasPassword,
+          isLocked: get().isLocked,
+          timeoutMs: get().timeoutMs,
+          lockOnSuspend: get().lockOnSuspend,
+          protectAdminActions: get().protectAdminActions,
+          pinPadMode: get().pinPadMode,
           failedAttempts: get().failedAttempts,
           lockoutUntil: get().lockoutUntil
         },

@@ -24,6 +24,9 @@ export interface ViewHandle {
   goForward(): void
   reload(): void
   reloadIgnoringCache(): void
+  setZoomFactor(factor: number): void
+  getZoomFactor(): number
+  clearStorageData(): Promise<void>
   send(channel: string, payload: unknown): void
   destroy(): void
   attach(): void
@@ -37,6 +40,9 @@ export interface ViewHandle {
   on(event: 'page-title-updated', listener: (title: string) => void): void
   on(event: 'did-navigate', listener: (url: string) => void): void
   on(event: 'did-navigate-in-page', listener: (url: string, isMainFrame: boolean) => void): void
+  on(event: 'render-process-gone', listener: (reason: string) => void): void
+  on(event: 'unresponsive', listener: () => void): void
+  on(event: 'responsive', listener: () => void): void
 }
 
 export type ViewHandleFactory = (serviceId: string) => ViewHandle
@@ -55,6 +61,12 @@ export interface ViewManagerOptions {
   tlsTrustStore: TlsTrustStore
   createView: ViewHandleFactory
   onStateChanged?: (state: ViewState) => void
+  onLog?: (level: 'info' | 'warn' | 'error', message: string) => void
+}
+
+function clampZoomFactor(factor: number): number {
+  if (!Number.isFinite(factor)) return 1
+  return Number(Math.max(0.5, Math.min(2.0, factor)).toFixed(2))
 }
 
 export class ViewManager {
@@ -63,6 +75,7 @@ export class ViewManager {
   private readonly tlsTrustStore: TlsTrustStore
   private readonly createView: ViewHandleFactory
   private readonly onStateChanged?: (state: ViewState) => void
+  private readonly onLog?: (level: 'info' | 'warn' | 'error', message: string) => void
 
   private maxWarmViews: number
   private activeServiceId: string | null = null
@@ -74,6 +87,7 @@ export class ViewManager {
     this.tlsTrustStore = options.tlsTrustStore
     this.createView = options.createView
     this.onStateChanged = options.onStateChanged
+    this.onLog = options.onLog
   }
 
   public ownsWebContents(webContentsId: number): boolean {
@@ -102,16 +116,27 @@ export class ViewManager {
   }
 
   public showView(input: ViewShowInput): ViewState {
-    const { serviceId, url, bounds } = input
+    const { serviceId, url, bounds, zoomFactor } = input
     this.lastBounds = normalizeBounds(bounds)
 
     let entry = this.views.get(serviceId)
     let needsLoad = false
 
+    if (entry && entry.state.crashed) {
+      this.destroyManagedEntry(serviceId, entry)
+      entry = undefined
+    }
+
     if (entry) {
       // Touch for LRU ordering (Map preserves insertion order; newest sits at end)
       this.views.delete(serviceId)
       this.views.set(serviceId, entry)
+
+      if (zoomFactor !== undefined) {
+        const nextZoom = clampZoomFactor(zoomFactor)
+        entry.state.zoomFactor = nextZoom
+        entry.handle.setZoomFactor(nextZoom)
+      }
 
       if (entry.lastRequestedUrl !== url) {
         entry.lastRequestedUrl = url
@@ -119,12 +144,16 @@ export class ViewManager {
           ...entry.state,
           url,
           error: null,
-          certError: null
+          certError: null,
+          crashed: false,
+          crashReason: null,
+          unresponsive: false
         }
         needsLoad = true
       }
     } else {
-      entry = this.createManagedView(serviceId, url)
+      const initialZoom = clampZoomFactor(zoomFactor ?? 1)
+      entry = this.createManagedView(serviceId, url, initialZoom)
       this.views.set(serviceId, entry)
       this.webContentsToService.set(entry.handle.id, serviceId)
       needsLoad = true
@@ -169,6 +198,22 @@ export class ViewManager {
     const entry = this.views.get(serviceId)
     if (!entry) return null
 
+    if ((action === 'reload' || action === 'force-reload') && entry.state.crashed) {
+      const urlToLoad = entry.lastRequestedUrl
+      const zoomToApply = entry.state.zoomFactor
+      this.destroyManagedEntry(serviceId, entry)
+      const fresh = this.createManagedView(serviceId, urlToLoad, zoomToApply)
+      this.views.set(serviceId, fresh)
+      this.webContentsToService.set(fresh.handle.id, serviceId)
+      fresh.state.loading = true
+      this.syncAttachment()
+      this.emitState(fresh.state)
+      void fresh.handle.loadURL(urlToLoad).catch(() => {
+        // Specific failures arrive via did-fail-load / certificate-error
+      })
+      return { ...fresh.state }
+    }
+
     if (action === 'back' && entry.handle.canGoBack()) {
       entry.handle.goBack()
     } else if (action === 'forward' && entry.handle.canGoForward()) {
@@ -176,17 +221,37 @@ export class ViewManager {
     } else if (action === 'reload') {
       entry.state.error = null
       entry.state.certError = null
+      entry.state.unresponsive = false
       this.emitState(entry.state)
       entry.handle.reload()
     } else if (action === 'force-reload') {
       entry.state.error = null
       entry.state.certError = null
+      entry.state.unresponsive = false
       this.emitState(entry.state)
       entry.handle.reloadIgnoringCache()
     }
 
     this.refreshNavFlags(entry)
     return { ...entry.state }
+  }
+
+  public setZoom(serviceId: string, zoomFactor: number): ViewState | null {
+    const entry = this.views.get(serviceId)
+    if (!entry) return null
+    const clamped = clampZoomFactor(zoomFactor)
+    entry.state.zoomFactor = clamped
+    entry.handle.setZoomFactor(clamped)
+    this.emitState(entry.state)
+    return { ...entry.state }
+  }
+
+  public async clearSession(serviceId: string): Promise<ViewState | null> {
+    const entry = this.views.get(serviceId)
+    if (!entry) return null
+    await entry.handle.clearStorageData()
+    this.onLog?.('info', `Cleared session storage and cache for service "${serviceId}"`)
+    return this.navigate(serviceId, 'force-reload')
   }
 
   public handleCertificateError(
@@ -266,8 +331,16 @@ export class ViewManager {
     this.activeServiceId = null
   }
 
-  private createManagedView(serviceId: string, url: string): ManagedView {
+  private destroyManagedEntry(serviceId: string, entry: ManagedView): void {
+    entry.handle.detach()
+    this.webContentsToService.delete(entry.handle.id)
+    this.views.delete(serviceId)
+    entry.handle.destroy()
+  }
+
+  private createManagedView(serviceId: string, url: string, initialZoom = 1): ManagedView {
     const handle = this.createView(serviceId)
+    handle.setZoomFactor(initialZoom)
     const entry: ManagedView = {
       serviceId,
       handle,
@@ -280,7 +353,11 @@ export class ViewManager {
         canGoBack: false,
         canGoForward: false,
         error: null,
-        certError: null
+        certError: null,
+        zoomFactor: initialZoom,
+        crashed: false,
+        crashReason: null,
+        unresponsive: false
       }
     }
 
@@ -338,6 +415,27 @@ export class ViewManager {
       this.emitState(entry.state)
     })
 
+    handle.on('render-process-gone', (reason) => {
+      entry.state.loading = false
+      entry.state.crashed = true
+      entry.state.crashReason = reason || 'crashed'
+      entry.state.unresponsive = false
+      entry.handle.detach()
+      this.onLog?.('error', `Embedded view "${serviceId}" render process gone (${entry.state.crashReason})`)
+      this.emitState(entry.state)
+    })
+
+    handle.on('unresponsive', () => {
+      entry.state.unresponsive = true
+      this.onLog?.('warn', `Embedded view "${serviceId}" became unresponsive`)
+      this.emitState(entry.state)
+    })
+
+    handle.on('responsive', () => {
+      entry.state.unresponsive = false
+      this.emitState(entry.state)
+    })
+
     return entry
   }
 
@@ -364,7 +462,7 @@ export class ViewManager {
       this.lastBounds.height > 0
 
     for (const [serviceId, entry] of this.views.entries()) {
-      if (canShowActive && serviceId === this.activeServiceId) {
+      if (canShowActive && serviceId === this.activeServiceId && !entry.state.crashed) {
         entry.handle.attach()
         entry.handle.setBounds(this.lastBounds)
       } else {
@@ -444,6 +542,15 @@ export function createElectronViewFactory(getMainWindow: () => BrowserWindow | n
       reloadIgnoringCache: () => {
         if (!wc.isDestroyed()) wc.reloadIgnoringCache()
       },
+      setZoomFactor: (factor) => {
+        if (!wc.isDestroyed()) wc.setZoomFactor(clampZoomFactor(factor))
+      },
+      getZoomFactor: () => (wc.isDestroyed() ? 1 : wc.getZoomFactor()),
+      clearStorageData: async () => {
+        if (wc.isDestroyed()) return
+        await wc.session.clearStorageData()
+        await wc.session.clearCache()
+      },
       send: (channel, payload) => {
         if (!wc.isDestroyed()) {
           wc.send(channel, payload)
@@ -494,6 +601,14 @@ export function createElectronViewFactory(getMainWindow: () => BrowserWindow | n
           wc.on('did-navigate-in-page', (_e, url, isMainFrame) => {
             ;(listener as (u: string, m: boolean) => void)(url, isMainFrame)
           })
+        } else if (event === 'render-process-gone') {
+          wc.on('render-process-gone', (_e, details) => {
+            ;(listener as (reason: string) => void)(details.reason)
+          })
+        } else if (event === 'unresponsive') {
+          wc.on('unresponsive', listener as () => void)
+        } else if (event === 'responsive') {
+          wc.on('responsive', listener as () => void)
         }
       }
     }

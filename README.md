@@ -10,6 +10,7 @@ Touch-first kiosk dashboard shell built from scratch for **Raspberry Pi 4/5 (Lin
 - **Secure Lock Screen:** Main-process salted `scrypt` hashing (`timingSafeEqual`), idle timeout + suspend auto-lock, and progressive lockout backoff.
 - **Cross-Platform System Adapter:** Instant `node:os` + cached `systeminformation` telemetry strip, NetworkManager (`nmcli`) / Windows `netsh` networking via `execFile` (zero shell interpolation), and two-step confirmed power controls.
 - **Auto-Updater, Packaging & Pi Kiosk:** `electron-updater` UI banner, `electron-builder` configs (Linux ARM64 `.deb`/`.AppImage`, Windows x64 NSIS/portable), Raspberry Pi Wayland (`cage`) kiosk bundle ([deploy/raspberry-pi](deploy/raspberry-pi/README.md)), and GitHub Actions CI/CD.
+- **Production Kiosk Hardening & Parity:** 100% offline bundled Iconify icons (`@iconify-json/lucide`, `@iconify-json/mdi`), frameless windowed controls & global shortcuts, shell-level TopBar telemetry chip, copy-IP, Wi-Fi auto-scan/MAC/password toggle, `render-process-gone` crash recovery, per-service zoom & session clear, Focus/Zen mode, startup auto-launch service, Touch PIN Pad + Admin-protected dialogs, YAML import, fleet config backup export/import, rolling file logger, and Diagnostics viewer.
 
 ## Commands
 ```bash
@@ -26,4 +27,4 @@ npm run package:win   # Package Windows x64 NSIS & portable installers
 npm run package:rpi   # Package Raspberry Pi ARM64 .deb & .AppImage
 ```
 
-See [PLAN.md](./PLAN.md) for the complete 7-phase roadmap.
+See [PLAN.md](./PLAN.md) for the complete 8-phase roadmap.

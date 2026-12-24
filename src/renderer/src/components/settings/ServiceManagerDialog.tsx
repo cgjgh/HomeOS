@@ -206,7 +206,8 @@ export function ServiceManagerDialog(): React.JSX.Element {
       url: 'https://example.com',
       icon: 'mdi:application',
       description: '',
-      pinned: false
+      pinned: false,
+      zoomFactor: 1
     }
     updateGroup(selectedGroup.id, (g) => ({
       ...g,
@@ -322,6 +323,26 @@ export function ServiceManagerDialog(): React.JSX.Element {
       setYamlText(latest.rawYaml)
       setVisualStatus({ type: 'success', message: 'Restored starter catalog defaults.' })
       setYamlStatus({ type: 'success', message: 'Restored starter catalog defaults.' })
+    }
+  }
+
+  const handleImportYaml = async (): Promise<void> => {
+    const res = await window.homeos?.importServicesFile()
+    if (!res) return
+    if (!res.ok) {
+      setYamlStatus({ type: 'error', message: res.error.message })
+      return
+    }
+    if (res.data.canceled || !res.data.rawYaml) return
+    setTab('yaml')
+    setYamlText(res.data.rawYaml)
+    if (res.data.validation) {
+      setYamlValidation(res.data.validation)
+      setYamlStatus(
+        res.data.validation.valid
+          ? { type: 'success', message: `Imported ${res.data.filePath ?? 'YAML'}. Review and click Save YAML.` }
+          : { type: 'error', message: res.data.validation.error ?? 'Imported YAML has validation errors.' }
+      )
     }
   }
 
@@ -979,6 +1000,14 @@ export function ServiceManagerDialog(): React.JSX.Element {
                 </div>
 
                 <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleImportYaml()}
+                    className="touch-target cursor-pointer rounded-xl border px-3.5 text-xs font-medium hover:bg-[var(--bg-hover)]"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  >
+                    Import YAML
+                  </button>
                   <button
                     type="button"
                     onClick={() => void handleValidateYamlNow()}

@@ -59,6 +59,14 @@ body,
   min-height: 44px;
 }
 
+.app-drag {
+  -webkit-app-region: drag;
+}
+
+.app-no-drag {
+  -webkit-app-region: no-drag;
+}
+
 .reduced-motion,
 .reduced-motion *,
 .reduced-motion *::before,

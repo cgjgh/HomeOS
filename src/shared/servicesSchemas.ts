@@ -39,7 +39,14 @@ export const ServiceInputSchema = z.object({
     .refine(isAllowedServiceUrl, 'Must be a valid http:// or https:// URL'),
   icon: z.string().trim().default('mdi:application').transform(normalizeIconName),
   description: z.string().default(''),
-  pinned: z.boolean().default(false)
+  pinned: z.boolean().default(false),
+  zoomFactor: z
+    .number()
+    .finite()
+    .min(0.5)
+    .max(2.0)
+    .default(1)
+    .transform((n) => Number(n.toFixed(2)))
 })
 
 export const ServiceGroupInputSchema = z.object({
@@ -56,6 +63,7 @@ export interface Service {
   icon: string
   description: string
   pinned: boolean
+  zoomFactor: number
 }
 
 export interface ServiceGroup {
@@ -81,6 +89,7 @@ type RawServicesConfig = {
       icon: string
       description: string
       pinned: boolean
+      zoomFactor: number
     }>
   }>
 }
@@ -133,7 +142,8 @@ export function normalizeServicesConfig(raw: RawServicesConfig): ServicesConfig 
         url: service.url.trim(),
         icon: normalizeIconName(service.icon),
         description: service.description,
-        pinned: service.pinned
+        pinned: service.pinned,
+        zoomFactor: service.zoomFactor
       }
     })
 
@@ -258,6 +268,20 @@ export type ServicesSaveInput = { config: ServicesConfig } | { rawYaml: string }
 export const ServicesValidateYamlInputSchema = z.object({
   rawYaml: z.string()
 })
+
+export const ServicesImportFileInputSchema = z
+  .object({
+    filePath: z.string().trim().min(1).optional()
+  })
+  .optional()
+export type ServicesImportFileInput = z.infer<typeof ServicesImportFileInputSchema>
+
+export interface ServicesImportFileResult {
+  canceled: boolean
+  filePath?: string
+  rawYaml?: string
+  validation?: ServicesValidationResult
+}
 
 export function computeServicesStats(config: ServicesConfig): ServicesStats {
   const totalGroups = config.groups.length

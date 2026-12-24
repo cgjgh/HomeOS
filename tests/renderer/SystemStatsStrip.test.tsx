@@ -1,4 +1,5 @@
 import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { SystemStatsStrip, formatUptime } from '@/components/system/SystemStatsStrip'
 import { useLockStore } from '@/stores/useLockStore'
@@ -38,5 +39,16 @@ describe('SystemStatsStrip', () => {
     render(<SystemStatsStrip />)
 
     expect(vi.mocked(api.getSystemStats)).not.toHaveBeenCalled()
+  })
+
+  it('copies IP address to clipboard on click', async () => {
+    createMockHomeOsApi()
+    const user = userEvent.setup()
+    const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined)
+    render(<SystemStatsStrip />)
+
+    await user.click(await screen.findByRole('button', { name: 'Copy IP address' }))
+    expect(writeText).toHaveBeenCalledWith('10.0.10.50')
+    expect(await screen.findByText('Copied')).toBeInTheDocument()
   })
 })

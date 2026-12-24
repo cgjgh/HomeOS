@@ -113,4 +113,31 @@ describe('servicesSchemas', () => {
       pinnedServices: 3
     })
   })
+
+  it('defaults, rounds, and bounds per-service zoomFactor', () => {
+    const parsed = ServicesConfigSchema.parse({
+      groups: [
+        {
+          name: 'HMI',
+          services: [
+            { name: 'DefaultZoom', url: 'http://10.0.10.1' },
+            { name: 'RoundedZoom', url: 'http://10.0.10.2', zoomFactor: 1.256 }
+          ]
+        }
+      ]
+    })
+    expect(parsed.groups[0].services[0].zoomFactor).toBe(1)
+    expect(parsed.groups[0].services[1].zoomFactor).toBe(1.26)
+
+    expect(
+      ServicesConfigSchema.safeParse({
+        groups: [{ name: 'Bad', services: [{ name: 'Low', url: 'http://10.0.10.1', zoomFactor: 0.4 }] }]
+      }).success
+    ).toBe(false)
+    expect(
+      ServicesConfigSchema.safeParse({
+        groups: [{ name: 'Bad', services: [{ name: 'High', url: 'http://10.0.10.1', zoomFactor: 2.5 }] }]
+      }).success
+    ).toBe(false)
+  })
 })

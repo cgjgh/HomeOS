@@ -28,6 +28,8 @@ export interface ViewStoreState {
   setViewBounds: (bounds: ViewBounds) => Promise<void>
   setOverlayHidden: (hidden: boolean) => Promise<void>
   navigateView: (serviceId: string, action: ViewNavAction) => Promise<void>
+  setViewZoom: (serviceId: string, zoomFactor: number) => Promise<void>
+  clearViewSession: (serviceId: string) => Promise<void>
   destroyView: (serviceId: string) => Promise<void>
   refreshPoolStatus: () => Promise<void>
   applyViewStateEvent: (state: ViewState) => void
@@ -115,6 +117,50 @@ export const useViewStore = create<ViewStoreState>((set, get) => ({
       }
     } catch (error) {
       set({ error: error instanceof Error ? error.message : 'Failed to navigate view' })
+    }
+  },
+
+  setViewZoom: async (serviceId, zoomFactor) => {
+    try {
+      const result = await getHomeOsApi().setViewZoom(serviceId, zoomFactor)
+      if (!result.ok) {
+        set({ error: result.error.message })
+        return
+      }
+      if (result.data) {
+        const nextState = result.data
+        set((state) => ({
+          viewStates: {
+            ...state.viewStates,
+            [nextState.serviceId]: nextState
+          },
+          error: null
+        }))
+      }
+    } catch (error) {
+      set({ error: error instanceof Error ? error.message : 'Failed to set view zoom' })
+    }
+  },
+
+  clearViewSession: async (serviceId) => {
+    try {
+      const result = await getHomeOsApi().clearViewSession(serviceId)
+      if (!result.ok) {
+        set({ error: result.error.message })
+        return
+      }
+      if (result.data) {
+        const nextState = result.data
+        set((state) => ({
+          viewStates: {
+            ...state.viewStates,
+            [nextState.serviceId]: nextState
+          },
+          error: null
+        }))
+      }
+    } catch (error) {
+      set({ error: error instanceof Error ? error.message : 'Failed to clear view session' })
     }
   },
 

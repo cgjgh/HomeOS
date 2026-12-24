@@ -73,6 +73,8 @@ export class LockScreenController {
       isLocked: this.isLocked,
       timeoutMs: this.config.timeoutMs,
       lockOnSuspend: this.config.lockOnSuspend,
+      protectAdminActions: this.config.protectAdminActions,
+      pinPadMode: this.config.pinPadMode,
       failedAttempts: this.failedAttempts,
       lockoutUntil: this.lockoutUntil
     }
@@ -83,8 +85,13 @@ export class LockScreenController {
     const wantsPasswordChange = input.newPassword !== undefined
     const wantsClearPassword = input.clearPassword === true
     const wantsDisable = this.config.isEnabled && input.isEnabled === false
+    const wantsDisableAdminProtect =
+      this.config.protectAdminActions && input.protectAdminActions === false
 
-    if (hasExistingPassword && (wantsPasswordChange || wantsClearPassword || wantsDisable)) {
+    if (
+      hasExistingPassword &&
+      (wantsPasswordChange || wantsClearPassword || wantsDisable || wantsDisableAdminProtect)
+    ) {
       if (!verifyPassword(input.currentPassword ?? '', this.config.passwordHash)) {
         throw new IpcAppError('AUTH_ERROR', 'Current password is incorrect.')
       }
@@ -92,10 +99,12 @@ export class LockScreenController {
 
     let nextPasswordHash = this.config.passwordHash
     let nextIsEnabled = input.isEnabled ?? this.config.isEnabled
+    let nextProtectAdminActions = input.protectAdminActions ?? this.config.protectAdminActions
 
     if (wantsClearPassword) {
       nextPasswordHash = null
       nextIsEnabled = false
+      nextProtectAdminActions = false
       this.isLocked = false
       this.failedAttempts = 0
       this.lockoutUntil = null
@@ -112,10 +121,19 @@ export class LockScreenController {
       )
     }
 
+    if (nextProtectAdminActions && !nextPasswordHash) {
+      throw new IpcAppError(
+        'VALIDATION_ERROR',
+        'A password is required to protect admin actions.'
+      )
+    }
+
     const nextConfig: LockScreenConfig = {
       isEnabled: nextIsEnabled,
       timeoutMs: input.timeoutMs ?? this.config.timeoutMs,
       lockOnSuspend: input.lockOnSuspend ?? this.config.lockOnSuspend,
+      protectAdminActions: nextProtectAdminActions,
+      pinPadMode: input.pinPadMode ?? this.config.pinPadMode,
       passwordHash: nextPasswordHash
     }
 
@@ -135,6 +153,17 @@ export class LockScreenController {
   }
 
   public unlock(password: string): UnlockResult {
+    return this.checkPasswordWithBackoff(password, { unlockOnSuccess: true })
+  }
+
+  public verifyPassword(password: string): UnlockResult {
+    return this.checkPasswordWithBackoff(password, { unlockOnSuccess: false })
+  }
+
+  private checkPasswordWithBackoff(
+    password: string,
+    options: { unlockOnSuccess: boolean }
+  ): UnlockResult {
     const currentTime = this.now()
 
     if (this.lockoutUntil !== null && currentTime < this.lockoutUntil) {
@@ -148,11 +177,15 @@ export class LockScreenController {
     }
 
     if (verifyPassword(password, this.config.passwordHash)) {
-      this.isLocked = false
+      if (options.unlockOnSuccess) {
+        this.isLocked = false
+      }
       this.failedAttempts = 0
       this.lockoutUntil = null
       this.lastActivityAt = currentTime
-      this.restartIdleMonitor()
+      if (options.unlockOnSuccess) {
+        this.restartIdleMonitor()
+      }
       return {
         unlocked: true,
         state: this.emitState()

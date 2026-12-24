@@ -3,8 +3,10 @@ import * as Dialog from '@radix-ui/react-dialog'
 import * as Switch from '@radix-ui/react-switch'
 import { Icon } from '@iconify/react'
 import type { ThemeMode } from '@shared/schemas'
+import type { DiagnosticsReport } from '@shared/diagnosticsSchemas'
 import { cn } from '@/lib/cn'
 import { useAppStore } from '@/stores/useAppStore'
+import { useServicesStore } from '@/stores/useServicesStore'
 import { useViewStore } from '@/stores/useViewStore'
 import { useKeyboardStore } from '@/stores/useKeyboardStore'
 import { useLockStore } from '@/stores/useLockStore'
@@ -42,13 +44,23 @@ export function AppSettingsDialog(): React.JSX.Element {
   const updater = useUpdaterStore()
 
   const lockState = useLockStore()
+  const servicesConfig = useServicesStore((s) => s.config)
+  const loadServices = useServicesStore((s) => s.loadServices)
+  const loadTrustedHosts = useViewStore((s) => s.loadTrustedHosts)
+  const initializeApp = useAppStore((s) => s.initialize)
+
   const [lockEnabled, setLockEnabled] = useState(lockState.isEnabled)
   const [lockTimeoutMs, setLockTimeoutMs] = useState(lockState.timeoutMs)
   const [lockOnSuspend, setLockOnSuspend] = useState(lockState.lockOnSuspend)
+  const [protectAdminActions, setProtectAdminActions] = useState(lockState.protectAdminActions)
+  const [pinPadMode, setPinPadMode] = useState(lockState.pinPadMode)
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [lockStatus, setLockStatus] = useState<{ type: 'success' | 'error'; message: string } | null>(null)
+  const [bundleStatus, setBundleStatus] = useState<{ type: 'success' | 'error'; message: string } | null>(null)
+  const [showDiagnostics, setShowDiagnostics] = useState(false)
+  const [diagnostics, setDiagnostics] = useState<DiagnosticsReport | null>(null)
   const wasOpenRef = useRef(false)
 
   const open = activeDialog === 'app-settings'
@@ -59,10 +71,15 @@ export function AppSettingsDialog(): React.JSX.Element {
       setLockEnabled(latest.isEnabled)
       setLockTimeoutMs(latest.timeoutMs)
       setLockOnSuspend(latest.lockOnSuspend)
+      setProtectAdminActions(latest.protectAdminActions)
+      setPinPadMode(latest.pinPadMode)
       setCurrentPassword('')
       setNewPassword('')
       setConfirmPassword('')
       setLockStatus(null)
+      setBundleStatus(null)
+      setShowDiagnostics(false)
+      setDiagnostics(null)
     }
     wasOpenRef.current = open
   }, [open])
@@ -76,6 +93,8 @@ export function AppSettingsDialog(): React.JSX.Element {
       isEnabled: lockEnabled,
       timeoutMs: lockTimeoutMs,
       lockOnSuspend,
+      protectAdminActions,
+      pinPadMode,
       currentPassword: currentPassword || undefined,
       newPassword: newPassword || undefined
     })
@@ -88,6 +107,68 @@ export function AppSettingsDialog(): React.JSX.Element {
       setLockStatus({ type: 'error', message: res.error ?? 'Failed to save lock settings.' })
     }
   }
+
+  const handleClearLockPassword = async (): Promise<void> => {
+    const res = await lockState.updateSettings({
+      currentPassword: currentPassword || undefined,
+      clearPassword: true
+    })
+    if (res.ok) {
+      setLockEnabled(false)
+      setProtectAdminActions(false)
+      setCurrentPassword('')
+      setNewPassword('')
+      setConfirmPassword('')
+      setLockStatus({ type: 'success', message: 'Lock screen password removed.' })
+    } else {
+      setLockStatus({ type: 'error', message: res.error ?? 'Failed to remove password.' })
+    }
+  }
+
+  const handleExportBackup = async (): Promise<void> => {
+    setBundleStatus(null)
+    const res = await window.homeos?.exportConfigBundle()
+    if (!res) return
+    if (!res.ok) {
+      setBundleStatus({ type: 'error', message: res.error.message })
+      return
+    }
+    if (!res.data.canceled) {
+      setBundleStatus({ type: 'success', message: `Exported backup to ${res.data.filePath ?? 'file'}.` })
+    }
+  }
+
+  const handleImportBackup = async (): Promise<void> => {
+    setBundleStatus(null)
+    const res = await window.homeos?.importConfigBundle()
+    if (!res) return
+    if (!res.ok) {
+      setBundleStatus({ type: 'error', message: res.error.message })
+      return
+    }
+    if (!res.data.canceled) {
+      await Promise.all([initializeApp(), loadServices(), loadTrustedHosts()])
+      setBundleStatus({
+        type: 'success',
+        message: `Imported ${res.data.importedServices} services and ${res.data.importedTrustedHosts} trusted hosts.`
+      })
+    }
+  }
+
+  const handleToggleDiagnostics = async (): Promise<void> => {
+    const next = !showDiagnostics
+    setShowDiagnostics(next)
+    if (next) {
+      const res = await window.homeos?.getDiagnosticsReport()
+      if (res?.ok) {
+        setDiagnostics(res.data)
+      }
+    }
+  }
+
+  const allServices = servicesConfig.groups.flatMap((group) =>
+    group.services.map((service) => ({ id: service.id, label: `${group.name} — ${service.name}` }))
+  )
 
   const handleRelaunch = (): void => {
     void window.homeos?.relaunch()
@@ -213,6 +294,42 @@ export function AppSettingsDialog(): React.JSX.Element {
                 checked={settings.reducedMotion}
                 onCheckedChange={(checked) => void updateSettings({ reducedMotion: checked })}
               />
+
+              <div
+                className="flex items-center justify-between gap-4 rounded-xl border px-4 py-3"
+                style={{
+                  backgroundColor: 'var(--bg-elevated)',
+                  borderColor: 'var(--border-subtle)'
+                }}
+              >
+                <div>
+                  <label htmlFor="setting-startup-service" className="block text-sm font-medium">
+                    Startup View
+                  </label>
+                  <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                    Open Dashboard or launch straight into a dedicated service.
+                  </p>
+                </div>
+                <select
+                  id="setting-startup-service"
+                  value={settings.startupServiceId ?? ''}
+                  onChange={(e) =>
+                    void updateSettings({ startupServiceId: e.target.value || null })
+                  }
+                  className="h-10 max-w-52 rounded-lg border px-3 text-sm outline-none focus:border-[var(--accent)]"
+                  style={{
+                    backgroundColor: 'var(--bg-surface)',
+                    borderColor: 'var(--border-subtle)'
+                  }}
+                >
+                  <option value="">Dashboard</option>
+                  {allServices.map((svc) => (
+                    <option key={svc.id} value={svc.id}>
+                      {svc.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </section>
 
             <section className="flex flex-col gap-3">
@@ -366,6 +483,28 @@ export function AppSettingsDialog(): React.JSX.Element {
                 }}
               />
 
+              <SettingSwitchRow
+                id="lock-protect-admin"
+                label="Protect Admin Settings & Power"
+                description="Require password/PIN before opening settings, services, network, or power."
+                checked={protectAdminActions}
+                onCheckedChange={(checked) => {
+                  setLockStatus(null)
+                  setProtectAdminActions(checked)
+                }}
+              />
+
+              <SettingSwitchRow
+                id="lock-pin-pad"
+                label="Touch PIN Pad Mode"
+                description="Show a large numeric keypad on lock and admin prompts."
+                checked={pinPadMode}
+                onCheckedChange={(checked) => {
+                  setLockStatus(null)
+                  setPinPadMode(checked)
+                }}
+              />
+
               <div
                 className="flex items-center justify-between gap-4 rounded-xl border px-4 py-3"
                 style={{
@@ -482,14 +621,24 @@ export function AppSettingsDialog(): React.JSX.Element {
 
                 <div className="flex flex-wrap justify-end gap-2 pt-1">
                   {lockState.hasPassword && (
-                    <button
-                      type="button"
-                      onClick={() => void lockState.lockNow()}
-                      className="touch-target cursor-pointer rounded-xl border px-3.5 text-xs font-medium hover:bg-[var(--bg-hover)]"
-                      style={{ borderColor: 'var(--border-subtle)' }}
-                    >
-                      Lock Now
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        data-testid="lock-clear-password-btn"
+                        onClick={() => void handleClearLockPassword()}
+                        className="touch-target cursor-pointer rounded-xl border border-red-500/40 bg-red-500/10 px-3.5 text-xs font-medium text-red-400 hover:bg-red-500/20"
+                      >
+                        Remove Password
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void lockState.lockNow()}
+                        className="touch-target cursor-pointer rounded-xl border px-3.5 text-xs font-medium hover:bg-[var(--bg-hover)]"
+                        style={{ borderColor: 'var(--border-subtle)' }}
+                      >
+                        Lock Now
+                      </button>
+                    </>
                   )}
                   <button
                     type="button"
@@ -514,6 +663,90 @@ export function AppSettingsDialog(): React.JSX.Element {
                 checked={settings.backupOnSave}
                 onCheckedChange={(checked) => void updateSettings({ backupOnSave: checked })}
               />
+            </section>
+
+            <section className="flex flex-col gap-3">
+              <h3 className="text-xs font-semibold tracking-wider uppercase" style={{ color: 'var(--text-muted)' }}>
+                Backup & Diagnostics
+              </h3>
+              <div
+                className="flex flex-col gap-3 rounded-xl border p-4"
+                style={{
+                  backgroundColor: 'var(--bg-elevated)',
+                  borderColor: 'var(--border-subtle)'
+                }}
+              >
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleExportBackup()}
+                    className="touch-target flex cursor-pointer items-center gap-1.5 rounded-xl border px-3.5 text-xs font-medium hover:bg-[var(--bg-hover)]"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  >
+                    <Icon icon="lucide:download" className="h-3.5 w-3.5" />
+                    Export Backup
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleImportBackup()}
+                    className="touch-target flex cursor-pointer items-center gap-1.5 rounded-xl border px-3.5 text-xs font-medium hover:bg-[var(--bg-hover)]"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  >
+                    <Icon icon="lucide:upload" className="h-3.5 w-3.5" />
+                    Import Backup
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleToggleDiagnostics()}
+                    className="touch-target flex cursor-pointer items-center gap-1.5 rounded-xl border px-3.5 text-xs font-medium hover:bg-[var(--bg-hover)]"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  >
+                    <Icon icon="lucide:activity" className="h-3.5 w-3.5" />
+                    {showDiagnostics ? 'Hide Diagnostics' : 'View Diagnostics'}
+                  </button>
+                </div>
+
+                {bundleStatus && (
+                  <div
+                    role="alert"
+                    className={cn(
+                      'rounded-lg border px-3 py-2 text-xs font-medium',
+                      bundleStatus.type === 'success'
+                        ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
+                        : 'border-red-500/40 bg-red-500/10 text-red-300'
+                    )}
+                  >
+                    {bundleStatus.message}
+                  </div>
+                )}
+
+                {showDiagnostics && diagnostics && (
+                  <div
+                    data-testid="diagnostics-panel"
+                    className="flex flex-col gap-2 rounded-lg border p-3 text-[11px]"
+                    style={{
+                      backgroundColor: 'var(--bg-surface)',
+                      borderColor: 'var(--border-subtle)'
+                    }}
+                  >
+                    <div className="grid grid-cols-2 gap-x-4 gap-y-1">
+                      <span>Electron: {diagnostics.electronVersion}</span>
+                      <span>Chromium: {diagnostics.chromeVersion}</span>
+                      <span>Node: {diagnostics.nodeVersion}</span>
+                      <span>Memory RSS: {diagnostics.memoryUsageMb.rss} MB</span>
+                      <span>Warm Views: {diagnostics.warmViewCount}</span>
+                      <span className="truncate" title={diagnostics.logFilePath}>
+                        Log: {diagnostics.logFilePath}
+                      </span>
+                    </div>
+                    <pre className="max-h-36 overflow-auto rounded border p-2 font-mono text-[10px]" style={{ borderColor: 'var(--border-subtle)' }}>
+                      {diagnostics.recentLogs.length > 0
+                        ? diagnostics.recentLogs.join('\n')
+                        : 'No log entries yet.'}
+                    </pre>
+                  </div>
+                )}
+              </div>
             </section>
 
             <section className="flex flex-col gap-3">

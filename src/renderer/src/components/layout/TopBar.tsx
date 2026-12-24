@@ -6,18 +6,23 @@ import { resolveTheme, useAppStore } from '@/stores/useAppStore'
 import { useServicesStore } from '@/stores/useServicesStore'
 import { useKeyboardStore } from '@/stores/useKeyboardStore'
 import { useLockStore } from '@/stores/useLockStore'
+import { useSystemStore } from '@/stores/useSystemStore'
 
 export function TopBar(): React.JSX.Element {
   const { time, date } = useClock()
+  const appInfo = useAppStore((s) => s.appInfo)
   const settings = useAppStore((s) => s.settings)
   const searchQuery = useAppStore((s) => s.searchQuery)
   const isFullscreen = useAppStore((s) => s.isFullscreen)
+  const isMaximized = useAppStore((s) => s.isMaximized)
   const requiresRestart = useAppStore((s) => s.requiresRestart)
   const toggleSidebar = useAppStore((s) => s.toggleSidebar)
   const toggleTheme = useAppStore((s) => s.toggleTheme)
   const toggleFullscreen = useAppStore((s) => s.toggleFullscreen)
+  const minimizeWindow = useAppStore((s) => s.minimizeWindow)
+  const toggleMaximizeWindow = useAppStore((s) => s.toggleMaximizeWindow)
   const setSearchQuery = useAppStore((s) => s.setSearchQuery)
-  const openDialog = useAppStore((s) => s.openDialog)
+  const requestProtectedDialog = useAppStore((s) => s.requestProtectedDialog)
 
   const config = useServicesStore((s) => s.config)
   const activeServiceId = useServicesStore((s) => s.activeServiceId)
@@ -26,9 +31,12 @@ export function TopBar(): React.JSX.Element {
   const toggleKeyboard = useKeyboardStore((s) => s.toggleManual)
   const hasLockPassword = useLockStore((s) => s.hasPassword)
   const lockNow = useLockStore((s) => s.lockNow)
+  const stats = useSystemStore((s) => s.stats)
 
   const activeService = activeServiceId ? findServiceById(config, activeServiceId)?.service : null
   const effectiveTheme = resolveTheme(settings.theme)
+  const showWindowControls = !appInfo?.isKiosk && !isFullscreen
+  const isOnline = Boolean(stats?.network?.ip4)
 
   const handleReload = (): void => {
     void window.homeos?.reload()
@@ -43,13 +51,13 @@ export function TopBar(): React.JSX.Element {
 
   return (
     <header
-      className="flex h-16 shrink-0 items-center justify-between gap-3 border-b px-3"
+      className="app-drag flex h-16 shrink-0 items-center justify-between gap-3 border-b px-3"
       style={{
         backgroundColor: 'var(--bg-surface)',
         borderColor: 'var(--border-subtle)'
       }}
     >
-      <div className="flex items-center gap-2">
+      <div className="app-no-drag flex items-center gap-2">
         <button
           type="button"
           onClick={() => void toggleSidebar()}
@@ -83,7 +91,7 @@ export function TopBar(): React.JSX.Element {
         </button>
       </div>
 
-      <div className="flex max-w-md flex-1 items-center">
+      <div className="app-no-drag flex max-w-md flex-1 items-center">
         <div
           className="flex w-full items-center gap-2 rounded-xl border px-3"
           style={{
@@ -113,11 +121,32 @@ export function TopBar(): React.JSX.Element {
         </div>
       </div>
 
-      <div className="flex items-center gap-1.5">
+      <div className="app-no-drag flex items-center gap-1.5">
+        <button
+          type="button"
+          data-testid="topbar-stats-chip"
+          onClick={() => requestProtectedDialog('network-settings')}
+          aria-label="System telemetry summary"
+          title="Open Network Settings"
+          className="hidden h-9 cursor-pointer items-center gap-2.5 rounded-lg border px-2.5 text-[11px] font-medium tabular-nums transition-colors hover:bg-[var(--bg-hover)] xl:flex"
+          style={{
+            backgroundColor: 'var(--bg-elevated)',
+            borderColor: 'var(--border-subtle)',
+            color: 'var(--text-secondary)'
+          }}
+        >
+          <span>CPU {stats?.cpu ? `${stats.cpu.usagePercent}%` : '—'}</span>
+          <span>RAM {stats?.memory ? `${stats.memory.usagePercent}%` : '—'}</span>
+          <span
+            className={cn('h-2 w-2 rounded-full', isOnline ? 'bg-emerald-400' : 'bg-red-400')}
+            aria-label={isOnline ? 'Network online' : 'Network offline'}
+          />
+        </button>
+
         {requiresRestart && (
           <button
             type="button"
-            onClick={() => openDialog('app-settings')}
+            onClick={() => requestProtectedDialog('app-settings')}
             className="flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 text-xs font-medium text-amber-400 hover:bg-amber-500/25"
           >
             <Icon icon="lucide:rotate-ccw" className="h-3.5 w-3.5" />
@@ -197,6 +226,39 @@ export function TopBar(): React.JSX.Element {
         >
           <Icon icon="lucide:refresh-cw" className="h-5 w-5" />
         </button>
+
+        {showWindowControls && (
+          <div
+            data-testid="window-controls"
+            className="ml-1 flex items-center gap-0.5 pl-1.5"
+            style={{ borderLeft: '1px solid var(--border-subtle)' }}
+          >
+            <button
+              type="button"
+              onClick={() => void minimizeWindow()}
+              aria-label="Minimize window"
+              className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg hover:bg-[var(--bg-hover)]"
+            >
+              <Icon icon="lucide:minus" className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => void toggleMaximizeWindow()}
+              aria-label={isMaximized ? 'Restore window' : 'Maximize window'}
+              className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg hover:bg-[var(--bg-hover)]"
+            >
+              <Icon icon={isMaximized ? 'lucide:copy' : 'lucide:square'} className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => void window.homeos?.quit()}
+              aria-label="Close window"
+              className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg hover:bg-red-500/20 hover:text-red-400"
+            >
+              <Icon icon="lucide:x" className="h-4 w-4" />
+            </button>
+          </div>
+        )}
       </div>
     </header>
   )

@@ -33,9 +33,21 @@ export const ViewShowInputSchema = z.object({
     .string()
     .trim()
     .refine(isAllowedServiceUrl, 'Must be a valid http:// or https:// URL'),
-  bounds: ViewBoundsSchema
+  bounds: ViewBoundsSchema,
+  zoomFactor: z.number().finite().min(0.5).max(2.0).optional()
 })
 export type ViewShowInput = z.infer<typeof ViewShowInputSchema>
+
+export const ViewSetZoomInputSchema = z.object({
+  serviceId: z.string().trim().min(1),
+  zoomFactor: z
+    .number()
+    .finite()
+    .min(0.5)
+    .max(2.0)
+    .transform((n) => Number(n.toFixed(2)))
+})
+export type ViewSetZoomInput = z.infer<typeof ViewSetZoomInputSchema>
 
 export const ViewSetBoundsInputSchema = ViewBoundsSchema
 
@@ -77,6 +89,10 @@ export interface ViewState {
   canGoForward: boolean
   error: ViewLoadError | null
   certError: ViewCertError | null
+  zoomFactor: number
+  crashed: boolean
+  crashReason: string | null
+  unresponsive: boolean
 }
 
 export interface ViewPoolStatus {

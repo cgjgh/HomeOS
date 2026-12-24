@@ -7,6 +7,7 @@ import type {
   UpdateAppSettingsInput
 } from './schemas'
 import type {
+  ServicesImportFileResult,
   ServicesLoadResult,
   ServicesSaveInput,
   ServicesSaveResult,
@@ -37,6 +38,11 @@ import type {
   WifiNetworkInfo
 } from './systemSchemas'
 import type { UpdaterState } from './updaterSchemas'
+import type {
+  ConfigBundleExportResult,
+  ConfigBundleImportResult,
+  DiagnosticsReport
+} from './diagnosticsSchemas'
 
 export interface HomeOsApi {
   getAppInfo: () => Promise<IpcResult<AppInfo>>
@@ -47,11 +53,14 @@ export interface HomeOsApi {
   saveServices: (input: ServicesSaveInput) => Promise<IpcResult<ServicesSaveResult>>
   validateServicesYaml: (rawYaml: string) => Promise<IpcResult<ServicesValidationResult>>
   resetServices: () => Promise<IpcResult<ServicesSaveResult>>
+  importServicesFile: (filePath?: string) => Promise<IpcResult<ServicesImportFileResult>>
   showView: (input: ViewShowInput) => Promise<IpcResult<ViewState>>
   hideViews: () => Promise<IpcResult<ViewPoolStatus>>
   setViewBounds: (bounds: ViewBounds) => Promise<IpcResult<void>>
   setViewOverlayHidden: (hidden: boolean) => Promise<IpcResult<ViewPoolStatus>>
   navigateView: (serviceId: string, action: ViewNavAction) => Promise<IpcResult<ViewState | null>>
+  setViewZoom: (serviceId: string, zoomFactor: number) => Promise<IpcResult<ViewState | null>>
+  clearViewSession: (serviceId: string) => Promise<IpcResult<ViewState | null>>
   destroyView: (serviceId: string) => Promise<IpcResult<ViewPoolStatus>>
   getViewState: (serviceId: string) => Promise<IpcResult<ViewState | null>>
   getViewPoolStatus: () => Promise<IpcResult<ViewPoolStatus>>
@@ -66,6 +75,7 @@ export interface HomeOsApi {
   updateLockSettings: (input: UpdateLockSettingsInput) => Promise<IpcResult<LockScreenPublicState>>
   lockNow: () => Promise<IpcResult<LockScreenPublicState>>
   unlock: (password: string) => Promise<IpcResult<UnlockResult>>
+  verifyLockPassword: (password: string) => Promise<IpcResult<UnlockResult>>
   reportUserActivity: () => void
   onLockStateChanged: (callback: (state: LockScreenPublicState) => void) => () => void
   getSystemStats: () => Promise<IpcResult<SystemStats>>
@@ -75,6 +85,9 @@ export interface HomeOsApi {
   disconnectWifi: (iface: string) => Promise<IpcResult<void>>
   applyIpConfig: (input: ApplyIpConfigInput) => Promise<IpcResult<void>>
   powerAction: (action: PowerAction) => Promise<IpcResult<PowerActionResult>>
+  exportConfigBundle: (filePath?: string) => Promise<IpcResult<ConfigBundleExportResult>>
+  importConfigBundle: (filePath?: string) => Promise<IpcResult<ConfigBundleImportResult>>
+  getDiagnosticsReport: () => Promise<IpcResult<DiagnosticsReport>>
   getUpdaterState: () => Promise<IpcResult<UpdaterState>>
   checkForUpdates: () => Promise<IpcResult<UpdaterState>>
   downloadUpdate: () => Promise<IpcResult<UpdaterState>>
@@ -87,6 +100,10 @@ export interface HomeOsApi {
   toggleFullscreen: () => Promise<IpcResult<boolean>>
   getFullscreen: () => Promise<IpcResult<boolean>>
   onFullscreenChanged: (callback: (isFullscreen: boolean) => void) => () => void
+  minimizeWindow: () => Promise<IpcResult<void>>
+  toggleMaximizeWindow: () => Promise<IpcResult<boolean>>
+  getWindowMaximized: () => Promise<IpcResult<boolean>>
+  onWindowMaximizedChanged: (callback: (isMaximized: boolean) => void) => () => void
 }
 
 declare global {
