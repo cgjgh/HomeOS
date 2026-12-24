@@ -11,7 +11,11 @@ export const IPC_CHANNELS = {
   APP_FULLSCREEN_CHANGED: 'app:fullscreen-changed',
   SETTINGS_LOAD: 'settings:load',
   SETTINGS_UPDATE: 'settings:update',
-  SETTINGS_RESET: 'settings:reset'
+  SETTINGS_RESET: 'settings:reset',
+  SERVICES_LOAD: 'services:load',
+  SERVICES_SAVE: 'services:save',
+  SERVICES_VALIDATE_YAML: 'services:validate-yaml',
+  SERVICES_RESET: 'services:reset'
 } as const
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS]

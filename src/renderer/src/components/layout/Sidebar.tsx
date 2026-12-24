@@ -1,12 +1,21 @@
 import { Icon } from '@iconify/react'
 import { cn } from '@/lib/cn'
+import { getPinnedServices } from '@/lib/servicesFilter'
 import { useAppStore } from '@/stores/useAppStore'
+import { useServicesStore } from '@/stores/useServicesStore'
 
 export function Sidebar(): React.JSX.Element {
   const collapsed = useAppStore((s) => s.settings.sidebarCollapsed)
   const appInfo = useAppStore((s) => s.appInfo)
   const activeDialog = useAppStore((s) => s.activeDialog)
   const openDialog = useAppStore((s) => s.openDialog)
+
+  const config = useServicesStore((s) => s.config)
+  const activeServiceId = useServicesStore((s) => s.activeServiceId)
+  const selectService = useServicesStore((s) => s.selectService)
+
+  const pinnedServices = getPinnedServices(config)
+  const isDashboardActive = activeServiceId === null
 
   return (
     <aside
@@ -21,48 +30,111 @@ export function Sidebar(): React.JSX.Element {
         borderColor: 'var(--border-subtle)'
       }}
     >
-      <nav className="flex flex-col gap-1" aria-label="Primary navigation">
+      <nav className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto" aria-label="Primary navigation">
         <button
           type="button"
+          onClick={() => selectService(null)}
+          aria-label="Dashboard"
+          aria-current={isDashboardActive ? 'page' : undefined}
+          title="Dashboard"
           className={cn(
-            'touch-target flex cursor-pointer items-center gap-3 rounded-xl px-3 font-medium transition-colors',
-            collapsed && 'justify-center px-0'
+            'touch-target flex shrink-0 cursor-pointer items-center gap-3 rounded-xl px-3 font-medium transition-colors',
+            collapsed && 'justify-center px-0',
+            !isDashboardActive && 'hover:bg-[var(--bg-hover)]'
           )}
-          style={{
-            backgroundColor: 'var(--accent-soft)',
-            color: 'var(--accent)'
-          }}
+          style={
+            isDashboardActive
+              ? {
+                  backgroundColor: 'var(--accent-soft)',
+                  color: 'var(--accent)'
+                }
+              : undefined
+          }
         >
           <Icon icon="lucide:layout-grid" className="h-5 w-5 shrink-0" />
           {!collapsed && <span className="truncate text-sm">Dashboard</span>}
         </button>
 
-        {!collapsed && (
-          <div className="mt-5 px-3">
+        <div className="mt-4 flex flex-col gap-1" data-testid="pinned-services-section">
+          {!collapsed && (
             <div
-              className="mb-2 text-[11px] font-semibold tracking-wider uppercase"
+              className="mb-1 px-3 text-[11px] font-semibold tracking-wider uppercase"
               style={{ color: 'var(--text-muted)' }}
             >
               Pinned Services
             </div>
-            <div
-              className="rounded-xl border border-dashed p-3 text-xs"
-              style={{
-                borderColor: 'var(--border-subtle)',
-                color: 'var(--text-muted)'
-              }}
-            >
-              Service catalog arrives in Phase 2.
-            </div>
-          </div>
-        )}
+          )}
+
+          {pinnedServices.length === 0 ? (
+            !collapsed && (
+              <div
+                className="mx-1 rounded-xl border border-dashed p-3 text-xs"
+                style={{
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-muted)'
+                }}
+              >
+                Pin services from the dashboard for quick access.
+              </div>
+            )
+          ) : (
+            pinnedServices.map(({ service }) => {
+              const active = activeServiceId === service.id
+              return (
+                <button
+                  key={service.id}
+                  type="button"
+                  onClick={() => selectService(service.id)}
+                  aria-label={service.name}
+                  aria-current={active ? 'page' : undefined}
+                  title={service.name}
+                  className={cn(
+                    'touch-target flex shrink-0 cursor-pointer items-center gap-3 rounded-xl px-3 text-sm font-medium transition-colors',
+                    collapsed && 'justify-center px-0',
+                    !active && 'hover:bg-[var(--bg-hover)]'
+                  )}
+                  style={
+                    active
+                      ? {
+                          backgroundColor: 'var(--accent-soft)',
+                          color: 'var(--accent)'
+                        }
+                      : undefined
+                  }
+                >
+                  <Icon icon={service.icon} className="h-5 w-5 shrink-0" />
+                  {!collapsed && <span className="truncate">{service.name}</span>}
+                </button>
+              )
+            })
+          )}
+        </div>
       </nav>
 
-      <div className="flex flex-col gap-1 border-t pt-2.5" style={{ borderColor: 'var(--border-subtle)' }}>
+      <div
+        className="flex flex-col gap-1 border-t pt-2.5"
+        style={{ borderColor: 'var(--border-subtle)' }}
+      >
+        <button
+          type="button"
+          onClick={() => openDialog('service-manager')}
+          aria-label="Manage Services"
+          title="Manage Services"
+          className={cn(
+            'touch-target flex cursor-pointer items-center gap-3 rounded-xl px-3 text-sm font-medium transition-colors hover:bg-[var(--bg-hover)]',
+            collapsed && 'justify-center px-0',
+            activeDialog === 'service-manager' && 'bg-[var(--bg-hover)]'
+          )}
+        >
+          <Icon icon="lucide:layers" className="h-5 w-5 shrink-0" />
+          {!collapsed && <span className="truncate">Manage Services</span>}
+        </button>
+
         <button
           type="button"
           onClick={() => openDialog('app-settings')}
           aria-label="App Settings"
+          title="App Settings"
           className={cn(
             'touch-target flex cursor-pointer items-center gap-3 rounded-xl px-3 text-sm font-medium transition-colors hover:bg-[var(--bg-hover)]',
             collapsed && 'justify-center px-0',

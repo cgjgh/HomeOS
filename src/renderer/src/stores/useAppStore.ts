@@ -9,7 +9,7 @@ import {
 } from '@shared/schemas'
 import { getHomeOsApi } from '@/lib/homeosClient'
 
-export type DialogId = 'app-settings' | null
+export type DialogId = 'app-settings' | 'service-manager' | null
 
 export interface AppState {
   appInfo: AppInfo | null

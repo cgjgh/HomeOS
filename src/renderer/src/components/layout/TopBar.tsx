@@ -1,7 +1,9 @@
 import { Icon } from '@iconify/react'
 import { cn } from '@/lib/cn'
 import { useClock } from '@/hooks/useClock'
+import { findServiceById } from '@/lib/servicesFilter'
 import { resolveTheme, useAppStore } from '@/stores/useAppStore'
+import { useServicesStore } from '@/stores/useServicesStore'
 
 export function TopBar(): React.JSX.Element {
   const { time, date } = useClock()
@@ -15,10 +17,22 @@ export function TopBar(): React.JSX.Element {
   const setSearchQuery = useAppStore((s) => s.setSearchQuery)
   const openDialog = useAppStore((s) => s.openDialog)
 
+  const config = useServicesStore((s) => s.config)
+  const activeServiceId = useServicesStore((s) => s.activeServiceId)
+  const selectService = useServicesStore((s) => s.selectService)
+
+  const activeService = activeServiceId ? findServiceById(config, activeServiceId)?.service : null
   const effectiveTheme = resolveTheme(settings.theme)
 
   const handleReload = (): void => {
     void window.homeos?.reload()
+  }
+
+  const handleSearchChange = (value: string): void => {
+    setSearchQuery(value)
+    if (activeServiceId && value.trim().length > 0) {
+      selectService(null)
+    }
   }
 
   return (
@@ -39,7 +53,11 @@ export function TopBar(): React.JSX.Element {
           <Icon icon="lucide:panel-left" className="h-5 w-5" />
         </button>
 
-        <div className="flex items-center gap-2 px-1">
+        <button
+          type="button"
+          onClick={() => selectService(null)}
+          className="flex cursor-pointer items-center gap-2 rounded-lg px-1.5 py-1 text-left hover:bg-[var(--bg-hover)]"
+        >
           <div
             className="flex h-8 w-8 items-center justify-center rounded-lg text-sm font-bold text-white"
             style={{ backgroundColor: 'var(--accent)' }}
@@ -48,11 +66,15 @@ export function TopBar(): React.JSX.Element {
           </div>
           <div className="hidden sm:block">
             <div className="text-sm leading-tight font-semibold">HomeOS</div>
-            <div className="text-xs leading-tight" style={{ color: 'var(--text-muted)' }}>
-              Dashboard
+            <div
+              data-testid="topbar-subtitle"
+              className="max-w-36 truncate text-xs leading-tight"
+              style={{ color: 'var(--text-muted)' }}
+            >
+              {activeService ? activeService.name : 'Dashboard'}
             </div>
           </div>
-        </div>
+        </button>
       </div>
 
       <div className="flex max-w-md flex-1 items-center">
@@ -67,7 +89,7 @@ export function TopBar(): React.JSX.Element {
           <input
             type="search"
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            onChange={(e) => handleSearchChange(e.target.value)}
             placeholder="Search services..."
             aria-label="Search services"
             className="h-10 w-full bg-transparent text-sm outline-none placeholder:text-[var(--text-muted)]"

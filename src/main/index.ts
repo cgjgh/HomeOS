@@ -3,6 +3,7 @@ import { app, BrowserWindow, ipcMain } from 'electron'
 import { AppSettingsSchema, DEFAULT_APP_SETTINGS, type AppSettings } from '@shared/schemas'
 import { ConfigStore } from './config/configStore'
 import { registerIpcHandlers } from './ipc/registerHandlers'
+import { createServicesStore } from './services/servicesStore'
 import { createMainWindow } from './window/createMainWindow'
 import { WindowEffectsController } from './window/windowEffects'
 
@@ -21,6 +22,8 @@ const settingsStore = new ConfigStore<AppSettings>({
   defaults: DEFAULT_APP_SETTINGS,
   maxBackups: 10
 })
+
+const servicesStore = createServicesStore(app.getPath('userData'), 10)
 
 // Load settings synchronously BEFORE app ready so GPU flag takes effect
 const initialLoad = settingsStore.load()
@@ -55,6 +58,7 @@ if (!gotSingleInstanceLock) {
       app,
       ipcMain,
       settingsStore,
+      servicesStore,
       effects,
       getMainWindow: () => mainWindow,
       getBootSettings: () => bootSettings,

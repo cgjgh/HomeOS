@@ -7,14 +7,26 @@ import {
   type SettingsLoadResult,
   type SettingsUpdateResult
 } from '@shared/schemas'
+import {
+  computeServicesStats,
+  ServicesSaveInputSchema,
+  ServicesValidateYamlInputSchema,
+  type ServicesConfig,
+  type ServicesLoadResult,
+  type ServicesSaveInput,
+  type ServicesSaveResult,
+  type ServicesValidationResult
+} from '@shared/servicesSchemas'
 import type { ConfigStore } from '../config/configStore'
+import { serializeServicesYaml, validateServicesYaml } from '../services/servicesValidator'
 import type { WindowEffectsController } from '../window/windowEffects'
-import { computeRestartRequirements, registerIpcHandler } from './ipcRouter'
+import { computeRestartRequirements, IpcAppError, registerIpcHandler } from './ipcRouter'
 
 export interface RegisterHandlersDeps {
   app: App
   ipcMain: IpcMain
   settingsStore: ConfigStore<AppSettings>
+  servicesStore: ConfigStore<ServicesConfig>
   effects: WindowEffectsController
   getMainWindow: () => BrowserWindow | null
   getBootSettings: () => AppSettings
@@ -28,6 +40,7 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
     app,
     ipcMain,
     settingsStore,
+    servicesStore,
     effects,
     getMainWindow,
     getBootSettings,
@@ -97,6 +110,71 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
     return defaults
   })
 
+  // --- Services Catalog ---
+  registerIpcHandler<void, ServicesLoadResult>(ipcMain, IPC_CHANNELS.SERVICES_LOAD, null, () => {
+    const loaded = servicesStore.load()
+    return {
+      config: loaded.data,
+      rawYaml: serializeServicesYaml(loaded.data),
+      filePath: servicesStore.getFilePath(),
+      recovered: loaded.recovered,
+      recoveryMessage: loaded.error,
+      stats: computeServicesStats(loaded.data)
+    }
+  })
+
+  registerIpcHandler<ServicesSaveInput, ServicesSaveResult>(
+    ipcMain,
+    IPC_CHANNELS.SERVICES_SAVE,
+    ServicesSaveInputSchema,
+    (input) => {
+      let configToSave: ServicesConfig
+
+      if ('rawYaml' in input) {
+        const validation = validateServicesYaml(input.rawYaml)
+        if (!validation.valid || !validation.data) {
+          throw new IpcAppError(
+            'VALIDATION_ERROR',
+            validation.error ?? 'Invalid services YAML.',
+            validation
+          )
+        }
+        configToSave = validation.data
+      } else {
+        configToSave = input.config
+      }
+
+      const saved = servicesStore.save(configToSave, {
+        backup: getCurrentSettings().backupOnSave
+      })
+
+      return {
+        config: saved,
+        rawYaml: serializeServicesYaml(saved),
+        filePath: servicesStore.getFilePath(),
+        stats: computeServicesStats(saved)
+      }
+    }
+  )
+
+  registerIpcHandler<{ rawYaml: string }, ServicesValidationResult>(
+    ipcMain,
+    IPC_CHANNELS.SERVICES_VALIDATE_YAML,
+    ServicesValidateYamlInputSchema,
+    (input) => validateServicesYaml(input.rawYaml)
+  )
+
+  registerIpcHandler<void, ServicesSaveResult>(ipcMain, IPC_CHANNELS.SERVICES_RESET, null, () => {
+    const defaults = servicesStore.reset({ backup: getCurrentSettings().backupOnSave })
+    return {
+      config: defaults,
+      rawYaml: serializeServicesYaml(defaults),
+      filePath: servicesStore.getFilePath(),
+      stats: computeServicesStats(defaults)
+    }
+  })
+
+  // --- App Lifecycle ---
   registerIpcHandler<void, void>(ipcMain, IPC_CHANNELS.APP_RELOAD, null, () => {
     getMainWindow()?.reload()
   })

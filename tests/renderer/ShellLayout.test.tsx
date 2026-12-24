@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { DEFAULT_APP_SETTINGS } from '@shared/schemas'
 import { App } from '@/App'
 import { useAppStore } from '@/stores/useAppStore'
+import { useServicesStore } from '@/stores/useServicesStore'
 import { createMockHomeOsApi } from './mockApi'
 
 describe('ShellLayout', () => {
@@ -22,14 +23,27 @@ describe('ShellLayout', () => {
       searchQuery: '',
       activeDialog: null
     })
+    useServicesStore.setState({
+      config: { groups: [] },
+      rawYaml: '',
+      filePath: '',
+      stats: { totalGroups: 0, totalServices: 0, pinnedServices: 0 },
+      initialized: false,
+      loading: false,
+      saving: false,
+      error: null,
+      recoveredFromCorruption: false,
+      recoveryMessage: null,
+      activeServiceId: null
+    })
   })
 
-  it('renders topbar clock, sidebar, and dashboard placeholder', async () => {
+  it('renders topbar clock, sidebar, and dashboard view', async () => {
     createMockHomeOsApi()
     render(<App />)
 
     await waitFor(() => {
-      expect(screen.getByText('HomeOS Shell')).toBeInTheDocument()
+      expect(screen.getByRole('heading', { name: 'Dashboard' })).toBeInTheDocument()
     })
 
     expect(screen.getByTestId('topbar-clock')).toBeInTheDocument()

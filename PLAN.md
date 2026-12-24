@@ -15,7 +15,7 @@ Greenfield rebuild targeting **Raspberry Pi 4/5 (Linux ARM64)** and **Windows (x
 
 ## Phases
 
-### Phase 1 — Foundation, Secure Electron Shell, Atomic Config Engine & Testing Harness *(Current)*
+### Phase 1 — Foundation, Secure Electron Shell, Atomic Config Engine & Testing Harness *(Done)*
 - New repo at `C:\Users\cgjgh\Documents\GitHub\HomeOS` (`electron-vite`, React 19, TS strict, Tailwind v4, Radix UI, Zustand, Zod, Iconify, ESLint 9).
 - Shared Zod contracts & zero-dependency IPC channel registry (`src/shared/`).
 - Main-process `ConfigStore` (atomic temp-file + rename writes, JSON/YAML support, auto-backup with pruning, corruption quarantine + default recovery, `HOMEOS_USER_DATA_DIR` override).
@@ -24,7 +24,7 @@ Greenfield rebuild targeting **Raspberry Pi 4/5 (Linux ARM64)** and **Windows (x
 - Touch-first Kiosk Shell UI (`TopBar`, collapsible `Sidebar`, `DashboardPlaceholder`, `AppSettingsDialog` with restart-required banner).
 - 3-tier test suite: Vitest unit tests, Vitest JSDOM component/store tests, and Playwright real Electron E2E tests.
 
-### Phase 2 — Services Catalog, Dashboard Grid & Service Manager
+### Phase 2 — Services Catalog, Dashboard Grid & Service Manager *(Done)*
 - Zod-validated `services.yaml` storage with automatic backup rotation and default starter catalog.
 - Categorized Dashboard grid, Sidebar pinned services, instant search/filter, Iconify icon browser/preview.
 - Service Manager dialog: visual CRUD for groups/services + raw YAML editor with live YAML syntax & Zod validation diagnostics.

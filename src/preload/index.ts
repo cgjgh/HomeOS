@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 import { IPC_CHANNELS } from '@shared/channels'
 import type { HomeOsApi } from '@shared/api'
 import type { UpdateAppSettingsInput } from '@shared/schemas'
+import type { ServicesSaveInput } from '@shared/servicesSchemas'
 
 const homeOsApi: HomeOsApi = {
   getAppInfo: () => ipcRenderer.invoke(IPC_CHANNELS.APP_GET_INFO),
@@ -9,6 +10,11 @@ const homeOsApi: HomeOsApi = {
   updateSettings: (patch: UpdateAppSettingsInput) =>
     ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_UPDATE, patch),
   resetSettings: () => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_RESET),
+  loadServices: () => ipcRenderer.invoke(IPC_CHANNELS.SERVICES_LOAD),
+  saveServices: (input: ServicesSaveInput) => ipcRenderer.invoke(IPC_CHANNELS.SERVICES_SAVE, input),
+  validateServicesYaml: (rawYaml: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SERVICES_VALIDATE_YAML, { rawYaml }),
+  resetServices: () => ipcRenderer.invoke(IPC_CHANNELS.SERVICES_RESET),
   reload: () => ipcRenderer.invoke(IPC_CHANNELS.APP_RELOAD),
   forceReload: () => ipcRenderer.invoke(IPC_CHANNELS.APP_FORCE_RELOAD),
   relaunch: () => ipcRenderer.invoke(IPC_CHANNELS.APP_RELAUNCH),

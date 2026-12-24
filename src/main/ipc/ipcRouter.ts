@@ -4,10 +4,22 @@ import type { AppSettings, IpcResult, RestartReason } from '@shared/schemas'
 
 export type IpcRegistrar = Pick<IpcMain, 'handle'>
 
+export class IpcAppError extends Error {
+  public readonly code: string
+  public readonly details?: unknown
+
+  constructor(code: string, message: string, details?: unknown) {
+    super(message)
+    this.name = 'IpcAppError'
+    this.code = code
+    this.details = details
+  }
+}
+
 export function registerIpcHandler<TInput, TOutput>(
   ipcMain: IpcRegistrar,
   channel: string,
-  inputSchema: z.ZodType<TInput> | null,
+  inputSchema: z.ZodType<TInput, z.ZodTypeDef, unknown> | null,
   handler: (input: TInput, event: IpcMainInvokeEvent) => TOutput | Promise<TOutput>
 ): void {
   ipcMain.handle(channel, async (event: IpcMainInvokeEvent, rawInput: unknown): Promise<IpcResult<TOutput>> => {
@@ -34,6 +46,17 @@ export function registerIpcHandler<TInput, TOutput>(
       const data = await handler(parsedInput, event)
       return { ok: true, data }
     } catch (error) {
+      if (error instanceof IpcAppError) {
+        return {
+          ok: false,
+          error: {
+            code: error.code,
+            message: error.message,
+            details: error.details
+          }
+        }
+      }
+
       if (error instanceof ZodError) {
         return {
           ok: false,

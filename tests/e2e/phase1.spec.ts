@@ -39,7 +39,7 @@ test.describe('HomeOS Phase 1 E2E', () => {
         if (msg.type() === 'error') consoleErrors.push(msg.text())
       })
 
-      await expect(page.getByText('HomeOS Shell')).toBeVisible()
+      await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible()
       await expect(page.getByTestId('topbar-clock')).toBeVisible()
       await expect(page.getByTestId('sidebar')).toBeVisible()
       await expect(page.getByTestId('homeos-shell')).toHaveAttribute('data-theme', 'dark')
@@ -79,14 +79,18 @@ test.describe('HomeOS Phase 1 E2E', () => {
         'forceReload',
         'getAppInfo',
         'getFullscreen',
+        'loadServices',
         'loadSettings',
         'onFullscreenChanged',
         'quit',
         'relaunch',
         'reload',
+        'resetServices',
         'resetSettings',
+        'saveServices',
         'toggleFullscreen',
-        'updateSettings'
+        'updateSettings',
+        'validateServicesYaml'
       ])
     } finally {
       await app.close()
@@ -159,7 +163,7 @@ test.describe('HomeOS Phase 1 E2E', () => {
     const app = await launchHomeOs(userDataDir)
     try {
       const page = await app.firstWindow()
-      await expect(page.getByText('HomeOS Shell')).toBeVisible()
+      await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible()
       await expect(page.getByText('Configuration recovered')).toBeVisible()
 
       const files = fs.readdirSync(configDir)
