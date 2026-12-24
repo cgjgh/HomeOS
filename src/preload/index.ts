@@ -23,6 +23,10 @@ import type {
   WallpaperPublicState,
   WallpaperTarget
 } from '@shared/wallpaperSchemas'
+import type {
+  UpdateWeatherConfigInput,
+  WeatherPublicState
+} from '@shared/weatherSchemas'
 
 const homeOsApi: HomeOsApi = {
   getAppInfo: () => ipcRenderer.invoke(IPC_CHANNELS.APP_GET_INFO),
@@ -153,6 +157,22 @@ const homeOsApi: HomeOsApi = {
     ipcRenderer.on(IPC_CHANNELS.WALLPAPER_STATE_CHANGED, listener)
     return () => {
       ipcRenderer.removeListener(IPC_CHANNELS.WALLPAPER_STATE_CHANGED, listener)
+    }
+  },
+  getWeatherState: () => ipcRenderer.invoke(IPC_CHANNELS.WEATHER_GET_STATE),
+  updateWeatherConfig: (input: UpdateWeatherConfigInput) =>
+    ipcRenderer.invoke(IPC_CHANNELS.WEATHER_UPDATE_CONFIG, input),
+  refreshWeather: () => ipcRenderer.invoke(IPC_CHANNELS.WEATHER_REFRESH),
+  searchWeatherLocations: (query: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.WEATHER_SEARCH_LOCATIONS, { query }),
+  detectWeatherLocation: () => ipcRenderer.invoke(IPC_CHANNELS.WEATHER_DETECT_LOCATION),
+  onWeatherStateChanged: (callback: (state: WeatherPublicState) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, payload: WeatherPublicState): void => {
+      callback(payload)
+    }
+    ipcRenderer.on(IPC_CHANNELS.WEATHER_STATE_CHANGED, listener)
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.WEATHER_STATE_CHANGED, listener)
     }
   },
   reload: () => ipcRenderer.invoke(IPC_CHANNELS.APP_RELOAD),

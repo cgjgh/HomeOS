@@ -23,6 +23,12 @@ import {
   type WallpaperTarget
 } from '@shared/wallpaperSchemas'
 import {
+  DEFAULT_WEATHER_CONFIG,
+  type WeatherLocation,
+  type WeatherPublicState,
+  type WeatherSnapshot
+} from '@shared/weatherSchemas'
+import {
   normalizeHostKey,
   type TrustedHostEntry,
   type ViewPoolStatus,
@@ -166,6 +172,64 @@ export function createMockHomeOsApi(
     },
     library: []
   }
+  let weatherState: WeatherPublicState = {
+    ...structuredClone(DEFAULT_WEATHER_CONFIG),
+    refreshing: false
+  }
+  const mockWeatherSearchResults: WeatherLocation[] = [
+    {
+      name: 'Denver',
+      region: 'Colorado',
+      country: 'United States',
+      countryCode: 'US',
+      latitude: 39.7392,
+      longitude: -104.9903,
+      timezone: 'America/Denver'
+    },
+    {
+      name: 'Boulder',
+      region: 'Colorado',
+      country: 'United States',
+      countryCode: 'US',
+      latitude: 40.015,
+      longitude: -105.2705,
+      timezone: 'America/Denver'
+    }
+  ]
+  const createMockSnapshot = (locationName: string, timezone = 'America/Denver'): WeatherSnapshot => ({
+    fetchedAt: '2026-12-24T16:00:00.000Z',
+    timezone,
+    locationName,
+    current: {
+      temperatureC: 10,
+      apparentTemperatureC: 8,
+      humidityPercent: 45,
+      windSpeedKmh: 16,
+      windDirectionDeg: 225,
+      pressureHpa: 1015,
+      precipitationMm: 0,
+      weatherCode: 1,
+      isDay: true,
+      uvIndex: 3
+    },
+    hourly: Array.from({ length: 12 }, (_, idx) => ({
+      time: `2026-12-24T${String((10 + idx) % 24).padStart(2, '0')}:00`,
+      temperatureC: 10 + (idx < 5 ? idx : 8 - idx),
+      precipitationProbability: idx * 5,
+      weatherCode: idx % 3 === 0 ? 1 : 2,
+      isDay: idx < 7
+    })),
+    daily: Array.from({ length: 6 }, (_, idx) => ({
+      date: `2026-12-${String(24 + idx).padStart(2, '0')}`,
+      weatherCode: idx === 2 ? 61 : idx === 0 ? 1 : 2,
+      tempMaxC: 12 + idx,
+      tempMinC: 2 + idx,
+      precipitationProbabilityMax: idx === 2 ? 70 : 10,
+      sunrise: `2026-12-${String(24 + idx).padStart(2, '0')}T07:18`,
+      sunset: `2026-12-${String(24 + idx).padStart(2, '0')}T16:40`,
+      uvIndexMax: 4
+    }))
+  })
 
   const syncWallpaperResolvedUrls = (): void => {
     const byId = new Map(wallpaperState.library.map((entry) => [entry.id, entry]))
@@ -631,6 +695,54 @@ export function createMockHomeOsApi(
       return { ok: true as const, data: structuredClone(wallpaperState) }
     }),
     onWallpaperStateChanged: vi.fn(() => () => undefined),
+    getWeatherState: vi.fn(async () => ({ ok: true as const, data: structuredClone(weatherState) })),
+    updateWeatherConfig: vi.fn(async (input) => {
+      const prevLoc = weatherState.location
+      const nextLoc = input.location !== undefined ? input.location : prevLoc
+      const locationChanged =
+        (prevLoc === null) !== (nextLoc === null) ||
+        (prevLoc !== null &&
+          nextLoc !== null &&
+          (prevLoc.latitude !== nextLoc.latitude || prevLoc.longitude !== nextLoc.longitude))
+      weatherState = {
+        ...weatherState,
+        ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
+        ...(input.location !== undefined ? { location: input.location } : {}),
+        ...(input.unitSystem !== undefined ? { unitSystem: input.unitSystem } : {}),
+        ...(input.refreshInterval !== undefined ? { refreshInterval: input.refreshInterval } : {}),
+        ...(input.showOnDashboard !== undefined ? { showOnDashboard: input.showOnDashboard } : {}),
+        ...(input.showInTopBar !== undefined ? { showInTopBar: input.showInTopBar } : {}),
+        ...(input.showOnLockScreen !== undefined ? { showOnLockScreen: input.showOnLockScreen } : {}),
+        ...(locationChanged || nextLoc === null ? { lastSnapshot: null, lastError: null } : {})
+      }
+      return { ok: true as const, data: structuredClone(weatherState) }
+    }),
+    refreshWeather: vi.fn(async () => {
+      if (weatherState.enabled && weatherState.location) {
+        weatherState = {
+          ...weatherState,
+          lastSnapshot: createMockSnapshot(weatherState.location.name, weatherState.location.timezone),
+          lastError: null,
+          refreshing: false
+        }
+      }
+      return { ok: true as const, data: structuredClone(weatherState) }
+    }),
+    searchWeatherLocations: vi.fn(async (query: string) => {
+      const q = query.trim().toLowerCase()
+      return {
+        ok: true as const,
+        data: mockWeatherSearchResults.filter(
+          (loc) =>
+            loc.name.toLowerCase().includes(q) || (loc.region?.toLowerCase().includes(q) ?? false)
+        )
+      }
+    }),
+    detectWeatherLocation: vi.fn(async () => ({
+      ok: true as const,
+      data: structuredClone(mockWeatherSearchResults[0])
+    })),
+    onWeatherStateChanged: vi.fn(() => () => undefined),
     reload: vi.fn(async () => ({ ok: true as const, data: undefined })),
     forceReload: vi.fn(async () => ({ ok: true as const, data: undefined })),
     relaunch: vi.fn(async () => ({ ok: true as const, data: undefined })),

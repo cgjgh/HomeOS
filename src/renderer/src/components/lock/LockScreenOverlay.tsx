@@ -4,8 +4,11 @@ import { useClock } from '@/hooks/useClock'
 import { useLockStore } from '@/stores/useLockStore'
 import { useKeyboardStore } from '@/stores/useKeyboardStore'
 import { useWallpaperStore } from '@/stores/useWallpaperStore'
+import { useWeatherStore } from '@/stores/useWeatherStore'
 import { getEffectiveWallpaperSlot, isWallpaperSlotActive } from '@shared/wallpaperSchemas'
+import { formatTemperature, formatWeatherLocationLabel, getWeatherCodeInfo } from '@shared/weatherSchemas'
 import { WallpaperLayer } from '@/components/layout/WallpaperLayer'
+import { WeatherIcon } from '@/components/weather/WeatherIcon'
 import { VirtualKeyboard } from '@/components/keyboard/VirtualKeyboard'
 import { PinPad } from './PinPad'
 
@@ -19,6 +22,11 @@ export function LockScreenOverlay(): React.JSX.Element {
   const kbVisible = useKeyboardStore((s) => s.visible)
   const homescreenWallpaper = useWallpaperStore((s) => s.homescreen)
   const lockscreenWallpaper = useWallpaperStore((s) => s.lockscreen)
+  const weatherEnabled = useWeatherStore((s) => s.enabled)
+  const weatherShowOnLockScreen = useWeatherStore((s) => s.showOnLockScreen)
+  const weatherLocation = useWeatherStore((s) => s.location)
+  const weatherUnitSystem = useWeatherStore((s) => s.unitSystem)
+  const weatherSnapshot = useWeatherStore((s) => s.lastSnapshot)
 
   const effectiveLockSlot = getEffectiveWallpaperSlot(
     { homescreen: homescreenWallpaper, lockscreen: lockscreenWallpaper },
@@ -114,6 +122,30 @@ export function LockScreenOverlay(): React.JSX.Element {
           <div className="mt-1 text-sm" style={{ color: 'var(--text-muted)' }}>
             {date}
           </div>
+          {weatherEnabled && weatherShowOnLockScreen && weatherSnapshot && (
+            <div
+              data-testid="lock-screen-weather"
+              className="mt-3 inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-medium"
+              style={{
+                backgroundColor: 'var(--bg-elevated)',
+                borderColor: 'var(--border-subtle)',
+                color: 'var(--text-secondary)'
+              }}
+            >
+              <WeatherIcon
+                code={weatherSnapshot.current.weatherCode}
+                isDay={weatherSnapshot.current.isDay}
+                className="h-4 w-4"
+              />
+              <span className="font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>
+                {formatTemperature(weatherSnapshot.current.temperatureC, weatherUnitSystem)}
+              </span>
+              <span>{getWeatherCodeInfo(weatherSnapshot.current.weatherCode, weatherSnapshot.current.isDay).label}</span>
+              <span style={{ color: 'var(--text-muted)' }}>
+                · {weatherLocation ? formatWeatherLocationLabel(weatherLocation) : weatherSnapshot.locationName}
+              </span>
+            </div>
+          )}
         </div>
 
         <div className="flex w-full items-center justify-between gap-2">

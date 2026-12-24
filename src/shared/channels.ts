@@ -71,7 +71,13 @@ export const IPC_CHANNELS = {
   WALLPAPER_IMPORT_IMAGE: 'wallpaper:import-image',
   WALLPAPER_DELETE_IMAGE: 'wallpaper:delete-image',
   WALLPAPER_REFRESH_ONLINE: 'wallpaper:refresh-online',
-  WALLPAPER_STATE_CHANGED: 'wallpaper:state-changed'
+  WALLPAPER_STATE_CHANGED: 'wallpaper:state-changed',
+  WEATHER_GET_STATE: 'weather:get-state',
+  WEATHER_UPDATE_CONFIG: 'weather:update-config',
+  WEATHER_REFRESH: 'weather:refresh',
+  WEATHER_SEARCH_LOCATIONS: 'weather:search-locations',
+  WEATHER_DETECT_LOCATION: 'weather:detect-location',
+  WEATHER_STATE_CHANGED: 'weather:state-changed'
 } as const
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS]

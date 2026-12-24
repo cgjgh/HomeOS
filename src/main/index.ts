@@ -15,6 +15,8 @@ import { createElectronUpdaterBackend, UpdaterController } from './updater/updat
 import { createElectronViewFactory, ViewManager } from './views/viewManager'
 import { createWallpaperManager } from './wallpaper/wallpaperManager'
 import { registerWallpaperProtocol } from './wallpaper/wallpaperProtocol'
+import { createEndpointsFromBaseUrl } from './weather/weatherClient'
+import { createWeatherManager } from './weather/weatherManager'
 import { createMainWindow } from './window/createMainWindow'
 import { WindowEffectsController } from './window/windowEffects'
 
@@ -114,6 +116,24 @@ const wallpaperManager = createWallpaperManager(app.getPath('userData'), {
 })
 wallpaperManager.load()
 
+const weatherManager = createWeatherManager(app.getPath('userData'), {
+  shouldBackup: () => currentSettings.backupOnSave,
+  isTestMode,
+  endpoints:
+    isTestMode && process.env.HOMEOS_WEATHER_API_BASE
+      ? createEndpointsFromBaseUrl(process.env.HOMEOS_WEATHER_API_BASE)
+      : undefined,
+  onStateChanged: (state) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send(IPC_CHANNELS.WEATHER_STATE_CHANGED, state)
+    }
+  },
+  onLog: (level, message) => {
+    logger[level](message)
+  }
+})
+weatherManager.load()
+
 const viewManager = new ViewManager({
   maxWarmViews: bootSettings.maxWarmViews,
   tlsTrustStore,
@@ -193,6 +213,7 @@ if (!gotSingleInstanceLock) {
       systemAdapter,
       updaterController,
       wallpaperManager,
+      weatherManager,
       viewManager,
       effects,
       logger,
@@ -225,6 +246,7 @@ if (!gotSingleInstanceLock) {
       lockScreenController.dispose()
       updaterController.dispose()
       wallpaperManager.dispose()
+      weatherManager.dispose()
       mainWindow = null
     })
 

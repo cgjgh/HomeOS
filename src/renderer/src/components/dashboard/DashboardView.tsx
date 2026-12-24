@@ -6,6 +6,7 @@ import { useLockStore } from '@/stores/useLockStore'
 import { useServicesStore } from '@/stores/useServicesStore'
 import { ServiceCard } from './ServiceCard'
 import { SystemStatsStrip } from '@/components/system/SystemStatsStrip'
+import { WeatherWidget } from '@/components/weather/WeatherWidget'
 
 export function DashboardView(): React.JSX.Element {
   const appInfo = useAppStore((s) => s.appInfo)
@@ -136,6 +137,8 @@ export function DashboardView(): React.JSX.Element {
       </div>
 
       <SystemStatsStrip />
+
+      <WeatherWidget />
 
       {loading && config.groups.length === 0 ? (
         <div className="py-12 text-center text-sm" style={{ color: 'var(--text-muted)' }}>

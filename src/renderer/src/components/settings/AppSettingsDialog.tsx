@@ -11,6 +11,7 @@ import { useViewStore } from '@/stores/useViewStore'
 import { useKeyboardStore } from '@/stores/useKeyboardStore'
 import { useLockStore } from '@/stores/useLockStore'
 import { useUpdaterStore } from '@/stores/useUpdaterStore'
+import { useWeatherStore } from '@/stores/useWeatherStore'
 import { VirtualKeyboard } from '@/components/keyboard/VirtualKeyboard'
 
 const THEME_OPTIONS: { value: ThemeMode; label: string; icon: string }[] = [
@@ -48,6 +49,7 @@ export function AppSettingsDialog(): React.JSX.Element {
   const servicesConfig = useServicesStore((s) => s.config)
   const loadServices = useServicesStore((s) => s.loadServices)
   const loadTrustedHosts = useViewStore((s) => s.loadTrustedHosts)
+  const loadWeatherState = useWeatherStore((s) => s.loadState)
   const initializeApp = useAppStore((s) => s.initialize)
 
   const [lockEnabled, setLockEnabled] = useState(lockState.isEnabled)
@@ -148,7 +150,7 @@ export function AppSettingsDialog(): React.JSX.Element {
       return
     }
     if (!res.data.canceled) {
-      await Promise.all([initializeApp(), loadServices(), loadTrustedHosts()])
+      await Promise.all([initializeApp(), loadServices(), loadTrustedHosts(), loadWeatherState()])
       setBundleStatus({
         type: 'success',
         message: `Imported ${res.data.importedServices} services and ${res.data.importedTrustedHosts} trusted hosts.`
@@ -393,6 +395,33 @@ export function AppSettingsDialog(): React.JSX.Element {
                 >
                   <Icon icon="lucide:image" className="h-3.5 w-3.5" style={{ color: 'var(--accent)' }} />
                   Customize Wallpaper
+                </button>
+              </div>
+
+              <div
+                className="flex items-center justify-between gap-4 rounded-xl border px-4 py-3"
+                style={{
+                  backgroundColor: 'var(--bg-elevated)',
+                  borderColor: 'var(--border-subtle)'
+                }}
+              >
+                <div>
+                  <div className="text-sm font-medium">Weather Integration</div>
+                  <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                    Configure location, °C/°F units, refresh interval, and placement (powered by Open-Meteo).
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => openDialog('weather-settings')}
+                  className="touch-target flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold hover:bg-[var(--bg-hover)]"
+                  style={{
+                    borderColor: 'var(--border-subtle)',
+                    backgroundColor: 'var(--bg-surface)'
+                  }}
+                >
+                  <Icon icon="lucide:cloud-sun" className="h-3.5 w-3.5" style={{ color: 'var(--accent)' }} />
+                  Configure Weather
                 </button>
               </div>
             </section>

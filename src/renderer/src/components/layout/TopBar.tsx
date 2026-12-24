@@ -7,6 +7,9 @@ import { useServicesStore } from '@/stores/useServicesStore'
 import { useKeyboardStore } from '@/stores/useKeyboardStore'
 import { useLockStore } from '@/stores/useLockStore'
 import { useSystemStore } from '@/stores/useSystemStore'
+import { useWeatherStore } from '@/stores/useWeatherStore'
+import { formatTemperature } from '@shared/weatherSchemas'
+import { WeatherIcon } from '@/components/weather/WeatherIcon'
 
 export function TopBar(): React.JSX.Element {
   const { time, date } = useClock()
@@ -33,6 +36,10 @@ export function TopBar(): React.JSX.Element {
   const hasLockPassword = useLockStore((s) => s.hasPassword)
   const lockNow = useLockStore((s) => s.lockNow)
   const stats = useSystemStore((s) => s.stats)
+  const weatherEnabled = useWeatherStore((s) => s.enabled)
+  const weatherShowInTopBar = useWeatherStore((s) => s.showInTopBar)
+  const weatherUnitSystem = useWeatherStore((s) => s.unitSystem)
+  const weatherSnapshot = useWeatherStore((s) => s.lastSnapshot)
 
   const activeService = activeServiceId ? findServiceById(config, activeServiceId)?.service : null
   const effectiveTheme = resolveTheme(settings.theme)
@@ -123,6 +130,29 @@ export function TopBar(): React.JSX.Element {
       </div>
 
       <div className="app-no-drag flex items-center gap-1.5">
+        {weatherEnabled && weatherShowInTopBar && weatherSnapshot && (
+          <button
+            type="button"
+            data-testid="topbar-weather-chip"
+            onClick={() => requestProtectedDialog('weather-settings')}
+            aria-label="Weather summary"
+            title={`${weatherSnapshot.locationName}: ${formatTemperature(weatherSnapshot.current.temperatureC, weatherUnitSystem)}`}
+            className="hidden h-9 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold tabular-nums transition-colors hover:bg-[var(--bg-hover)] md:flex"
+            style={{
+              backgroundColor: 'var(--bg-elevated)',
+              borderColor: 'var(--border-subtle)',
+              color: 'var(--text-primary)'
+            }}
+          >
+            <WeatherIcon
+              code={weatherSnapshot.current.weatherCode}
+              isDay={weatherSnapshot.current.isDay}
+              className="h-4 w-4"
+            />
+            <span>{formatTemperature(weatherSnapshot.current.temperatureC, weatherUnitSystem)}</span>
+          </button>
+        )}
+
         <button
           type="button"
           data-testid="topbar-stats-chip"

@@ -18,6 +18,7 @@ export type DialogId =
   | 'power-controls'
   | 'hardware-controls'
   | 'wallpaper-settings'
+  | 'weather-settings'
   | null
 
 export interface AppState {

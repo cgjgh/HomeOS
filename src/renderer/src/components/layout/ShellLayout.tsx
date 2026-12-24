@@ -24,6 +24,7 @@ import { NetworkSettingsDialog } from '@/components/settings/NetworkSettingsDial
 import { PowerControlsDialog } from '@/components/settings/PowerControlsDialog'
 import { HardwareControlsDialog } from '@/components/settings/HardwareControlsDialog'
 import { WallpaperDialog } from '@/components/settings/WallpaperDialog'
+import { WeatherDialog } from '@/components/settings/WeatherDialog'
 import { VirtualKeyboard } from '@/components/keyboard/VirtualKeyboard'
 import { LockScreenOverlay } from '@/components/lock/LockScreenOverlay'
 import { AdminGateDialog } from '@/components/lock/AdminGateDialog'
@@ -257,6 +258,7 @@ export function ShellLayout(): React.JSX.Element {
       <PowerControlsDialog />
       <HardwareControlsDialog />
       <WallpaperDialog />
+      <WeatherDialog />
       <AdminGateDialog />
 
       {isLocked && <LockScreenOverlay />}

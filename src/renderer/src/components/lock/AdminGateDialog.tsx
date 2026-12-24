@@ -15,7 +15,8 @@ const DIALOG_LABELS: Record<Exclude<DialogId, null>, string> = {
   'network-settings': 'Network Settings',
   'power-controls': 'Power Controls',
   'hardware-controls': 'Hardware Controls',
-  'wallpaper-settings': 'Wallpaper Settings'
+  'wallpaper-settings': 'Wallpaper Settings',
+  'weather-settings': 'Weather Settings'
 }
 
 export function AdminGateDialog(): React.JSX.Element {

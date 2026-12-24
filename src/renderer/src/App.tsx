@@ -7,6 +7,7 @@ import { useKeyboardStore } from '@/stores/useKeyboardStore'
 import { useLockStore } from '@/stores/useLockStore'
 import { useUpdaterStore } from '@/stores/useUpdaterStore'
 import { useWallpaperStore } from '@/stores/useWallpaperStore'
+import { useWeatherStore } from '@/stores/useWeatherStore'
 import { ShellLayout } from '@/components/layout/ShellLayout'
 
 export function App(): React.JSX.Element {
@@ -29,6 +30,8 @@ export function App(): React.JSX.Element {
   const applyUpdaterStateEvent = useUpdaterStore((s) => s.applyStateEvent)
   const loadWallpaperState = useWallpaperStore((s) => s.loadState)
   const applyWallpaperStateEvent = useWallpaperStore((s) => s.applyStateEvent)
+  const loadWeatherState = useWeatherStore((s) => s.loadState)
+  const applyWeatherStateEvent = useWeatherStore((s) => s.applyStateEvent)
 
   useEffect(() => {
     void initialize()
@@ -38,6 +41,7 @@ export function App(): React.JSX.Element {
     void loadLockState()
     void loadUpdaterState()
     void loadWallpaperState()
+    void loadWeatherState()
 
     const unsubFullscreen = window.homeos?.onFullscreenChanged((isFullscreen) => {
       setFullscreen(isFullscreen)
@@ -71,6 +75,9 @@ export function App(): React.JSX.Element {
     const unsubWallpaperState = window.homeos?.onWallpaperStateChanged((state) => {
       applyWallpaperStateEvent(state)
     })
+    const unsubWeatherState = window.homeos?.onWeatherStateChanged((state) => {
+      applyWeatherStateEvent(state)
+    })
 
     return () => {
       unsubFullscreen?.()
@@ -81,6 +88,7 @@ export function App(): React.JSX.Element {
       unsubLockState?.()
       unsubUpdaterState?.()
       unsubWallpaperState?.()
+      unsubWeatherState?.()
     }
   }, [
     initialize,
@@ -90,12 +98,14 @@ export function App(): React.JSX.Element {
     loadLockState,
     loadUpdaterState,
     loadWallpaperState,
+    loadWeatherState,
     setFullscreen,
     setMaximized,
     applyViewStateEvent,
     applyLockStateEvent,
     applyUpdaterStateEvent,
-    applyWallpaperStateEvent
+    applyWallpaperStateEvent,
+    applyWeatherStateEvent
   ])
 
   useEffect(() => {

@@ -96,6 +96,14 @@ import {
   type UpdateWallpaperSlotInput,
   type WallpaperPublicState
 } from '@shared/wallpaperSchemas'
+import {
+  SearchWeatherLocationsInputSchema,
+  UpdateWeatherConfigInputSchema,
+  type SearchWeatherLocationsInput,
+  type UpdateWeatherConfigInput,
+  type WeatherLocation,
+  type WeatherPublicState
+} from '@shared/weatherSchemas'
 import { createConfigBundle, parseConfigBundle } from '../config/configBundle'
 import type { ConfigStore } from '../config/configStore'
 import type { AppLogger } from '../logging/logger'
@@ -107,6 +115,7 @@ import type { SystemAdapter } from '../system/types'
 import type { UpdaterController } from '../updater/updaterController'
 import type { ViewManager } from '../views/viewManager'
 import type { WallpaperManager } from '../wallpaper/wallpaperManager'
+import type { WeatherManager } from '../weather/weatherManager'
 import type { WindowEffectsController } from '../window/windowEffects'
 import { computeRestartRequirements, IpcAppError, registerIpcHandler } from './ipcRouter'
 
@@ -120,6 +129,7 @@ export interface RegisterHandlersDeps {
   systemAdapter: SystemAdapter
   updaterController: UpdaterController
   wallpaperManager: WallpaperManager
+  weatherManager: WeatherManager
   viewManager: ViewManager
   effects: WindowEffectsController
   logger: AppLogger
@@ -142,6 +152,7 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
     systemAdapter,
     updaterController,
     wallpaperManager,
+    weatherManager,
     viewManager,
     effects,
     logger,
@@ -590,7 +601,8 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
         appSettings: getCurrentSettings(),
         servicesYaml: serializeServicesYaml(loadedServices.data),
         trustedHosts: tlsTrustStore.list(),
-        wallpaperConfig: wallpaperManager.getConfig()
+        wallpaperConfig: wallpaperManager.getConfig(),
+        weatherConfig: weatherManager.getConfig()
       })
       fs.writeFileSync(targetPath, JSON.stringify(bundle, null, 2), 'utf8')
       logger.info(`Exported configuration backup to "${targetPath}"`)
@@ -645,6 +657,9 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
       const savedHosts = tlsTrustStore.replaceAll(parsedBundle.trustedHosts, { backup })
       if (parsedBundle.wallpaperConfig) {
         wallpaperManager.replaceConfig(parsedBundle.wallpaperConfig)
+      }
+      if (parsedBundle.weatherConfig) {
+        weatherManager.replaceConfig(parsedBundle.weatherConfig)
       }
       const stats = computeServicesStats(savedServices)
 
@@ -787,6 +802,42 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
     IPC_CHANNELS.WALLPAPER_REFRESH_ONLINE,
     RefreshOnlineWallpaperInputSchema,
     (input) => wallpaperManager.refreshOnline(input.target)
+  )
+
+  // --- Weather ---
+  registerIpcHandler<void, WeatherPublicState>(
+    ipcMain,
+    IPC_CHANNELS.WEATHER_GET_STATE,
+    null,
+    () => weatherManager.getPublicState()
+  )
+
+  registerIpcHandler<UpdateWeatherConfigInput, WeatherPublicState>(
+    ipcMain,
+    IPC_CHANNELS.WEATHER_UPDATE_CONFIG,
+    UpdateWeatherConfigInputSchema,
+    (input) => weatherManager.updateConfig(input)
+  )
+
+  registerIpcHandler<void, WeatherPublicState>(
+    ipcMain,
+    IPC_CHANNELS.WEATHER_REFRESH,
+    null,
+    () => weatherManager.refresh()
+  )
+
+  registerIpcHandler<SearchWeatherLocationsInput, WeatherLocation[]>(
+    ipcMain,
+    IPC_CHANNELS.WEATHER_SEARCH_LOCATIONS,
+    SearchWeatherLocationsInputSchema,
+    (input) => weatherManager.searchLocations(input.query)
+  )
+
+  registerIpcHandler<void, WeatherLocation>(
+    ipcMain,
+    IPC_CHANNELS.WEATHER_DETECT_LOCATION,
+    null,
+    () => weatherManager.detectLocation()
   )
 
   // --- App Lifecycle ---

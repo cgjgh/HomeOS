@@ -52,6 +52,11 @@ import type {
   WallpaperPublicState,
   WallpaperTarget
 } from './wallpaperSchemas'
+import type {
+  UpdateWeatherConfigInput,
+  WeatherLocation,
+  WeatherPublicState
+} from './weatherSchemas'
 
 export interface HomeOsApi {
   getAppInfo: () => Promise<IpcResult<AppInfo>>
@@ -117,6 +122,12 @@ export interface HomeOsApi {
   deleteWallpaperImage: (id: string) => Promise<IpcResult<WallpaperPublicState>>
   refreshOnlineWallpaper: (target: WallpaperTarget) => Promise<IpcResult<WallpaperPublicState>>
   onWallpaperStateChanged: (callback: (state: WallpaperPublicState) => void) => () => void
+  getWeatherState: () => Promise<IpcResult<WeatherPublicState>>
+  updateWeatherConfig: (input: UpdateWeatherConfigInput) => Promise<IpcResult<WeatherPublicState>>
+  refreshWeather: () => Promise<IpcResult<WeatherPublicState>>
+  searchWeatherLocations: (query: string) => Promise<IpcResult<WeatherLocation[]>>
+  detectWeatherLocation: () => Promise<IpcResult<WeatherLocation>>
+  onWeatherStateChanged: (callback: (state: WeatherPublicState) => void) => () => void
   reload: () => Promise<IpcResult<void>>
   forceReload: () => Promise<IpcResult<void>>
   relaunch: () => Promise<IpcResult<void>>

@@ -3,6 +3,7 @@ import { type AppSettings } from '@shared/schemas'
 import { type ServicesConfig } from '@shared/servicesSchemas'
 import { type TrustedHostEntry } from '@shared/viewsSchemas'
 import { type WallpaperConfig } from '@shared/wallpaperSchemas'
+import { type WeatherConfig } from '@shared/weatherSchemas'
 import { validateServicesYaml } from '../services/servicesValidator'
 
 export interface CreateConfigBundleInput {
@@ -10,6 +11,7 @@ export interface CreateConfigBundleInput {
   servicesYaml: string
   trustedHosts: TrustedHostEntry[]
   wallpaperConfig?: WallpaperConfig
+  weatherConfig?: WeatherConfig
   exportedAt?: string
 }
 
@@ -19,6 +21,7 @@ export interface ParsedConfigBundle {
   servicesYaml: string
   trustedHosts: TrustedHostEntry[]
   wallpaperConfig?: WallpaperConfig
+  weatherConfig?: WeatherConfig
   exportedAt: string
 }
 
@@ -29,7 +32,8 @@ export function createConfigBundle(input: CreateConfigBundleInput): ConfigBundle
     appSettings: input.appSettings,
     servicesYaml: input.servicesYaml,
     trustedHosts: input.trustedHosts,
-    ...(input.wallpaperConfig ? { wallpaperConfig: input.wallpaperConfig } : {})
+    ...(input.wallpaperConfig ? { wallpaperConfig: input.wallpaperConfig } : {}),
+    ...(input.weatherConfig ? { weatherConfig: input.weatherConfig } : {})
   })
 }
 
@@ -58,6 +62,8 @@ export function parseConfigBundle(rawJson: string): ParsedConfigBundle {
     servicesConfig: yamlValidation.data,
     servicesYaml: parsed.data.servicesYaml,
     trustedHosts: parsed.data.trustedHosts,
+    ...(parsed.data.wallpaperConfig ? { wallpaperConfig: parsed.data.wallpaperConfig } : {}),
+    ...(parsed.data.weatherConfig ? { weatherConfig: parsed.data.weatherConfig } : {}),
     exportedAt: parsed.data.exportedAt
   }
 }
