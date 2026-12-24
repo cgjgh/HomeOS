@@ -61,6 +61,7 @@ describe('VirtualKeyboard & KeyboardSettingsDialog', () => {
     const kb = await screen.findByTestId('virtual-keyboard')
     expect(kb).toHaveAttribute('data-layout', 'default')
     expect(kb).toHaveAttribute('data-target', 'shell')
+    expect(kb).toHaveAttribute('data-floating', 'true')
     expect(within(kb).queryByText('Shell Input')).not.toBeInTheDocument()
 
     await user.click(within(kb).getByRole('button', { name: 'n' }))
@@ -228,5 +229,85 @@ describe('VirtualKeyboard & KeyboardSettingsDialog', () => {
     await waitFor(() => {
       expect(screen.queryByTestId('virtual-keyboard')).not.toBeInTheDocument()
     })
+  })
+
+  it('docks inside <main> when a service is active while keeping sidebar outside', async () => {
+    createMockHomeOsApi()
+    const user = userEvent.setup()
+    render(<App />)
+
+    await waitFor(() => expect(screen.getAllByTestId('service-card')).toHaveLength(6))
+    const openButtons = screen.getAllByRole('button', { name: /^Open / })
+    await user.click(openButtons[0])
+
+    await screen.findByTestId('service-toolbar')
+    act(() => {
+      useKeyboardStore.getState().openForView('plc', 'text', true)
+    })
+
+    const kb = await screen.findByTestId('virtual-keyboard')
+    expect(kb).toHaveAttribute('data-floating', 'false')
+
+    const main = screen.getByRole('main')
+    const sidebar = screen.getByTestId('sidebar')
+    expect(main).toContainElement(kb)
+    expect(sidebar).not.toContainElement(kb)
+  })
+
+  it('uses compact width for floating numeric layout and full width for QWERTY', async () => {
+    createMockHomeOsApi()
+    const user = userEvent.setup()
+    render(<App />)
+
+    const search = await screen.findByRole('searchbox', { name: 'Search services' })
+    await user.click(search)
+
+    const kb = await screen.findByTestId('virtual-keyboard')
+    expect(kb).toHaveAttribute('data-floating', 'true')
+    expect(kb.className).toContain('w-[min(calc(100vw-24px),56rem)]')
+
+    await user.click(within(kb).getByRole('button', { name: '123' }))
+    expect(kb).toHaveAttribute('data-layout', 'numeric')
+    expect(kb.className).toContain('w-[min(calc(100vw-24px),28rem)]')
+  })
+
+  it('publishes --vk-height including the floating bottom offset when measured height is non-zero', async () => {
+    createMockHomeOsApi()
+    const originalRect = HTMLElement.prototype.getBoundingClientRect
+    const originalInnerHeight = window.innerHeight
+    Object.defineProperty(window, 'innerHeight', { value: 800, configurable: true })
+    HTMLElement.prototype.getBoundingClientRect = function () {
+      if (this.getAttribute('data-testid') === 'virtual-keyboard') {
+        return {
+          x: 100,
+          y: 548,
+          top: 548,
+          left: 100,
+          right: 900,
+          bottom: 788,
+          width: 800,
+          height: 240,
+          toJSON: () => ({})
+        } as DOMRect
+      }
+      return originalRect.call(this)
+    }
+
+    try {
+      const user = userEvent.setup()
+      render(<App />)
+
+      const search = await screen.findByRole('searchbox', { name: 'Search services' })
+      await user.click(search)
+
+      await screen.findByTestId('virtual-keyboard')
+      await waitFor(() => {
+        expect(document.documentElement.style.getPropertyValue('--vk-height')).toBe('252px')
+      })
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = originalRect
+      Object.defineProperty(window, 'innerHeight', { value: originalInnerHeight, configurable: true })
+      document.documentElement.style.removeProperty('--vk-height')
+    }
   })
 })

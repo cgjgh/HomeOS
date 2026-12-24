@@ -104,12 +104,21 @@ test.describe('Virtual Keyboard & Embedded Input Bridge', () => {
       const page = await app.firstWindow()
       await expect(page.getByTestId('service-card')).toHaveCount(6)
 
+      const sidebar = page.getByTestId('sidebar')
+      const sidebarBefore = await sidebar.boundingBox()
+      expect(sidebarBefore).not.toBeNull()
+
       const search = page.getByRole('searchbox', { name: 'Search services' })
       await search.click()
 
       const kb = page.getByTestId('virtual-keyboard')
       await expect(kb).toBeVisible()
       await expect(kb).toHaveAttribute('data-target', 'shell')
+      await expect(kb).toHaveAttribute('data-floating', 'true')
+
+      const sidebarAfter = await sidebar.boundingBox()
+      expect(sidebarAfter).not.toBeNull()
+      expect(Math.abs(sidebarAfter!.height - sidebarBefore!.height)).toBeLessThanOrEqual(1)
 
       await kb.getByRole('button', { name: 'n', exact: true }).click()
       await kb.getByRole('button', { name: 'o', exact: true }).click()
@@ -225,6 +234,10 @@ test.describe('Virtual Keyboard & Embedded Input Bridge', () => {
         })
         .toBe('TXT=;NUM=')
 
+      const sidebar = page.getByTestId('sidebar')
+      const sidebarBefore = await sidebar.boundingBox()
+      expect(sidebarBefore).not.toBeNull()
+
       const viewport = page.getByTestId('service-viewport')
       const boxBefore = await viewport.boundingBox()
       expect(boxBefore).not.toBeNull()
@@ -285,10 +298,14 @@ test.describe('Virtual Keyboard & Embedded Input Bridge', () => {
       await expect(kb).toBeVisible({ timeout: 5000 })
       await expect(kb).toHaveAttribute('data-target', 'view')
       await expect(kb).toHaveAttribute('data-layout', 'default')
+      await expect(kb).toHaveAttribute('data-floating', 'false')
 
-      // Viewport must shrink when the non-floating virtual keyboard opens
+      // Viewport must shrink when the non-floating virtual keyboard opens, while sidebar stays full-height
       const boxAfter = await viewport.boundingBox()
       expect(boxAfter!.height).toBeLessThan(boxBefore!.height - 100)
+      const sidebarAfter = await sidebar.boundingBox()
+      expect(sidebarAfter).not.toBeNull()
+      expect(Math.abs(sidebarAfter!.height - sidebarBefore!.height)).toBeLessThanOrEqual(1)
 
       await kb.getByRole('button', { name: 'h', exact: true }).click()
       await kb.getByRole('button', { name: 'i', exact: true }).click()

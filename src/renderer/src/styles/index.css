@@ -355,6 +355,6 @@ button svg,
 }
 
 .has-wallpaper .wallpaper-glass {
-  backdrop-filter: blur(16px) saturate(140%);
   -webkit-backdrop-filter: blur(16px) saturate(140%);
+  backdrop-filter: blur(16px) saturate(140%);
 }

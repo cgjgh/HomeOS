@@ -52,6 +52,12 @@ function installInputBridge(): void {
     true
   )
 
+  window.addEventListener('resize', () => {
+    if (lastFocusedElement?.isConnected && document.activeElement === lastFocusedElement) {
+      lastFocusedElement.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+    }
+  })
+
   ipcRenderer.on(VIEW_INPUT_CHANNELS.KEY, (_event, key: unknown) => {
     if (typeof key !== 'string' || !key) return
 

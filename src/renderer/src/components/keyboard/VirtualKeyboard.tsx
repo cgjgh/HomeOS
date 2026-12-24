@@ -130,20 +130,28 @@ export function VirtualKeyboard({
     if (!visible || !el) return
     const root = document.documentElement
     const publish = (): void => {
-      const height = el.getBoundingClientRect().height
-      if (height > 0) root.style.setProperty('--vk-height', `${Math.ceil(height)}px`)
+      const rect = el.getBoundingClientRect()
+      if (rect.height > 0) {
+        const bottomGap = floating ? Math.max(0, window.innerHeight - rect.bottom) : 0
+        root.style.setProperty('--vk-height', `${Math.ceil(rect.height + bottomGap)}px`)
+      }
     }
     publish()
+    window.addEventListener('resize', publish)
     if (typeof ResizeObserver === 'undefined') {
-      return () => root.style.removeProperty('--vk-height')
+      return () => {
+        window.removeEventListener('resize', publish)
+        root.style.removeProperty('--vk-height')
+      }
     }
     const observer = new ResizeObserver(publish)
     observer.observe(el)
     return () => {
+      window.removeEventListener('resize', publish)
       observer.disconnect()
       root.style.removeProperty('--vk-height')
     }
-  }, [visible, scale, layout])
+  }, [visible, scale, layout, floating])
 
   if (!visible) return null
 
@@ -156,12 +164,20 @@ export function VirtualKeyboard({
       data-testid="virtual-keyboard"
       data-layout={layout}
       data-target={targetMode ?? 'none'}
+      data-floating={floating ? 'true' : 'false'}
       aria-label="Virtual keyboard"
       onMouseDown={(e) => e.preventDefault()}
       onPointerDown={(e) => e.stopPropagation()}
       className={cn(
-        'app-no-drag pointer-events-auto shrink-0 border-t px-2 pt-2 pb-2.5 shadow-2xl select-none',
-        floating ? 'fixed inset-x-0 bottom-0 z-[70]' : 'relative z-30'
+        'app-no-drag wallpaper-glass pointer-events-auto shrink-0 shadow-2xl select-none',
+        floating
+          ? cn(
+              'fixed bottom-3 left-1/2 z-[70] -translate-x-1/2 rounded-2xl border px-3 pt-2.5 pb-3',
+              layout === 'numeric'
+                ? 'w-[min(calc(100vw-24px),28rem)]'
+                : 'w-[min(calc(100vw-24px),56rem)]'
+            )
+          : 'relative z-30 border-t px-2 pt-2 pb-2.5'
       )}
       style={{
         backgroundColor: 'var(--bg-surface)',
@@ -170,7 +186,12 @@ export function VirtualKeyboard({
       }}
     >
       {/* Utility header */}
-      <div className="mx-auto mb-2 flex max-w-4xl items-center justify-between gap-2 px-1">
+      <div
+        className={cn(
+          'mx-auto mb-2 flex items-center justify-between gap-2 px-1',
+          layout === 'numeric' ? 'max-w-md' : 'max-w-4xl'
+        )}
+      >
         <div className="flex items-center gap-1.5">
           {capsLock && (
             <span className="rounded-lg bg-[var(--accent-soft)] px-2 py-1 text-[11px] font-semibold text-[var(--accent)]">
