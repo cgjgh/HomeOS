@@ -137,6 +137,8 @@ export function ShellLayout(): React.JSX.Element {
   // Track shell input focus/blur to auto-open and auto-hide virtual keyboard when enabled
   useEffect(() => {
     let blurTimer: number | null = null
+    let pointerDown = false
+    let pendingBlurHide = false
     const clearBlurTimer = (): void => {
       if (blurTimer !== null) {
         window.clearTimeout(blurTimer)
@@ -144,10 +146,25 @@ export function ShellLayout(): React.JSX.Element {
       }
     }
 
+    const scheduleBlurHide = (): void => {
+      clearBlurTimer()
+      blurTimer = window.setTimeout(() => {
+        blurTimer = null
+        pendingBlurHide = false
+        if (!useAppStore.getState().settings.keyboardAutoHideOnBlur) return
+        const kb = useKeyboardStore.getState()
+        if (!kb.visible || kb.targetMode !== 'shell') return
+        const active = document.activeElement
+        if (findEditableTarget(active) || isKeyboardControl(active)) return
+        kb.hide()
+      }, 50)
+    }
+
     const handleFocusIn = (event: FocusEvent): void => {
       const target = findEditableTarget(event.target)
       if (!target) return
       clearBlurTimer()
+      pendingBlurHide = false
       lastShellInputRef.current = target
       setLastShellTarget(target)
       const currentSettings = useAppStore.getState().settings
@@ -163,19 +180,16 @@ export function ShellLayout(): React.JSX.Element {
       if (!useAppStore.getState().settings.keyboardAutoHideOnBlur) return
       if (isKeyboardControl(event.relatedTarget)) return
 
-      clearBlurTimer()
-      blurTimer = window.setTimeout(() => {
-        blurTimer = null
-        if (!useAppStore.getState().settings.keyboardAutoHideOnBlur) return
-        const kb = useKeyboardStore.getState()
-        if (!kb.visible || kb.targetMode !== 'shell') return
-        const active = document.activeElement
-        if (findEditableTarget(active) || isKeyboardControl(active)) return
-        kb.hide()
-      }, 50)
+      if (pointerDown) {
+        pendingBlurHide = true
+        clearBlurTimer()
+        return
+      }
+      scheduleBlurHide()
     }
 
     const handlePointerDown = (event: PointerEvent): void => {
+      pointerDown = true
       if (!useAppStore.getState().settings.keyboardAutoHideOnBlur) return
       const kb = useKeyboardStore.getState()
       if (!kb.visible || kb.targetMode !== 'view') return
@@ -183,14 +197,28 @@ export function ShellLayout(): React.JSX.Element {
       kb.hide()
     }
 
+    const handlePointerRelease = (): void => {
+      pointerDown = false
+      if (pendingBlurHide) {
+        pendingBlurHide = false
+        scheduleBlurHide()
+      }
+    }
+
     document.addEventListener('focusin', handleFocusIn, true)
     document.addEventListener('focusout', handleFocusOut, true)
     document.addEventListener('pointerdown', handlePointerDown, true)
+    window.addEventListener('pointerup', handlePointerRelease, true)
+    window.addEventListener('pointercancel', handlePointerRelease, true)
+    window.addEventListener('blur', handlePointerRelease)
     return () => {
       clearBlurTimer()
       document.removeEventListener('focusin', handleFocusIn, true)
       document.removeEventListener('focusout', handleFocusOut, true)
       document.removeEventListener('pointerdown', handlePointerDown, true)
+      window.removeEventListener('pointerup', handlePointerRelease, true)
+      window.removeEventListener('pointercancel', handlePointerRelease, true)
+      window.removeEventListener('blur', handlePointerRelease)
     }
   }, [])
 

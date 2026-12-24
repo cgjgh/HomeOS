@@ -350,7 +350,7 @@ export function ServiceManagerDialog(): React.JSX.Element {
   return (
     <Dialog.Root open={open} onOpenChange={(nextOpen) => !nextOpen && closeDialog()}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-40 bg-black/60 backdrop-blur-xs" />
+        <Dialog.Overlay className="app-no-drag fixed inset-0 z-40 bg-black/60 backdrop-blur-xs" />
         <Dialog.Content
           data-testid="service-manager-dialog"
           onPointerDownOutside={(e) => {
@@ -364,7 +364,7 @@ export function ServiceManagerDialog(): React.JSX.Element {
             }
           }}
           className={cn(
-            'fixed left-1/2 z-50 flex w-[min(95vw,980px)] -translate-x-1/2 flex-col overflow-hidden rounded-2xl border shadow-2xl outline-none',
+            'app-no-drag fixed left-1/2 z-50 flex w-[min(95vw,980px)] -translate-x-1/2 flex-col overflow-hidden rounded-2xl border shadow-2xl outline-none',
             kbVisible
               ? 'top-3 h-[calc(100vh-300px)]'
               : 'top-1/2 h-[min(88vh,760px)] -translate-y-1/2'

@@ -67,6 +67,23 @@ body,
   -webkit-app-region: no-drag;
 }
 
+button,
+a,
+input,
+select,
+textarea,
+[role='button'],
+[role='tab'],
+[role='switch'],
+[role='dialog'] {
+  -webkit-app-region: no-drag;
+}
+
+button svg,
+[role='button'] svg {
+  pointer-events: none;
+}
+
 .reduced-motion,
 .reduced-motion *,
 .reduced-motion *::before,

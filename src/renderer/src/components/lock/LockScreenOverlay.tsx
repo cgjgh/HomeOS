@@ -93,7 +93,7 @@ export function LockScreenOverlay(): React.JSX.Element {
       role="dialog"
       aria-modal="true"
       aria-label="HomeOS Locked"
-      className="fixed inset-0 z-[60] flex flex-col items-center justify-center overflow-hidden p-6"
+      className="app-no-drag fixed inset-0 z-[60] flex flex-col items-center justify-center overflow-hidden p-6"
       style={{
         backgroundColor: hasLockWallpaper ? '#09090b' : 'rgba(9, 9, 11, 0.92)',
         color: 'var(--text-primary)',

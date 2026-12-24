@@ -87,7 +87,7 @@ export function AdminGateDialog(): React.JSX.Element {
   return (
     <Dialog.Root open={open} onOpenChange={(next) => !next && cancelProtectedDialog()}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm" />
+        <Dialog.Overlay className="app-no-drag fixed inset-0 z-50 bg-black/70 backdrop-blur-sm" />
         <Dialog.Content
           data-testid="admin-gate-dialog"
           onPointerDownOutside={(e) => {
@@ -101,7 +101,7 @@ export function AdminGateDialog(): React.JSX.Element {
             }
           }}
           className={cn(
-            'fixed left-1/2 z-50 flex w-[min(92vw,420px)] -translate-x-1/2 flex-col gap-4 rounded-2xl border p-6 shadow-2xl outline-none',
+            'app-no-drag fixed left-1/2 z-50 flex w-[min(92vw,420px)] -translate-x-1/2 flex-col gap-4 rounded-2xl border p-6 shadow-2xl outline-none',
             kbVisible && !usePinPad ? 'top-6' : 'top-1/2 -translate-y-1/2'
           )}
           style={{

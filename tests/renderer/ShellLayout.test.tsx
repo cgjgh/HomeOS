@@ -107,4 +107,23 @@ describe('ShellLayout', () => {
     expect(api.toggleMaximizeWindow).toHaveBeenCalledTimes(1)
     expect(api.quit).toHaveBeenCalledTimes(1)
   })
+
+  it('disables header app-drag while a dialog is open and restores it when closed', async () => {
+    createMockHomeOsApi()
+    const user = userEvent.setup()
+    render(<App />)
+
+    const header = await screen.findByRole('banner')
+    expect(header).toHaveClass('app-drag')
+
+    await user.click(screen.getByRole('button', { name: 'App Settings' }))
+    await screen.findByRole('button', { name: 'Close settings' })
+    expect(header).not.toHaveClass('app-drag')
+
+    await user.click(screen.getByRole('button', { name: 'Close settings' }))
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Close settings' })).not.toBeInTheDocument()
+    })
+    expect(header).toHaveClass('app-drag')
+  })
 })

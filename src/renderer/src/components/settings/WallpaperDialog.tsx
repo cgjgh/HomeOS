@@ -201,7 +201,7 @@ export function WallpaperDialog(): React.JSX.Element {
       }}
     >
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-40 bg-black/60 backdrop-blur-xs" />
+        <Dialog.Overlay className="app-no-drag fixed inset-0 z-40 bg-black/60 backdrop-blur-xs" />
         <Dialog.Content
           data-testid="wallpaper-dialog"
           onPointerDownOutside={(e) => {
@@ -215,7 +215,7 @@ export function WallpaperDialog(): React.JSX.Element {
             }
           }}
           className={cn(
-            'fixed left-1/2 z-50 flex w-[min(94vw,760px)] -translate-x-1/2 flex-col overflow-hidden rounded-2xl border shadow-2xl outline-none',
+            'app-no-drag fixed left-1/2 z-50 flex w-[min(94vw,760px)] -translate-x-1/2 flex-col overflow-hidden rounded-2xl border shadow-2xl outline-none',
             kbVisible
               ? 'top-3 max-h-[calc(100vh-300px)]'
               : 'top-1/2 max-h-[90vh] -translate-y-1/2'

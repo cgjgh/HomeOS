@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { DEFAULT_APP_SETTINGS } from '@shared/schemas'
@@ -186,6 +186,35 @@ describe('VirtualKeyboard & KeyboardSettingsDialog', () => {
 
     // Tapping non-editable shell chrome hides it
     await user.click(screen.getByRole('heading', { name: 'Dashboard' }))
+    await waitFor(() => {
+      expect(screen.queryByTestId('virtual-keyboard')).not.toBeInTheDocument()
+    })
+  })
+
+  it('defers hiding shell keyboard while pointer is held down on a dialog button to prevent mid-click shifts', async () => {
+    createMockHomeOsApi({ keyboardAutoHideOnBlur: true })
+    const user = userEvent.setup()
+    render(<App />)
+
+    await user.click(await screen.findByRole('button', { name: 'Keyboard Settings' }))
+    const dialog = await screen.findByTestId('keyboard-settings-dialog')
+    const textInput = within(dialog).getByLabelText('Test Text Input')
+    const resetBtn = within(dialog).getByRole('button', { name: 'Reset Defaults' })
+
+    await user.click(textInput)
+    await screen.findByTestId('virtual-keyboard')
+
+    // Simulate starting a click on a non-editable button and holding longer than the 50ms blur timer
+    fireEvent.pointerDown(resetBtn)
+    act(() => {
+      textInput.blur()
+    })
+
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(screen.getByTestId('virtual-keyboard')).toBeInTheDocument()
+
+    // Releasing the pointer schedules and performs the hide
+    fireEvent.pointerUp(window)
     await waitFor(() => {
       expect(screen.queryByTestId('virtual-keyboard')).not.toBeInTheDocument()
     })

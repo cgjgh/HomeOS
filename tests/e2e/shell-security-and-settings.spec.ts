@@ -235,4 +235,44 @@ test.describe('Shell, Security Posture & App Settings', () => {
       removeDirSafe(userDataDir)
     }
   })
+
+  test('keeps dialog buttons and close icon clickable with virtual keyboard open', async () => {
+    const userDataDir = createTempUserDataDir()
+    const app = await launchHomeOs(userDataDir)
+
+    try {
+      const page = await app.firstWindow()
+      await expect(page.getByTestId('homeos-shell')).toHaveAttribute('data-theme', 'dark')
+
+      await page.getByTestId('sidebar').getByRole('button', { name: 'App Settings' }).click()
+      const closeBtn = page.getByRole('button', { name: 'Close settings' })
+      await expect(closeBtn).toBeVisible()
+
+      // Focus password input to open virtual keyboard and shift dialog to top-3
+      await page.locator('#lock-new-password').click()
+      await expect(page.getByTestId('virtual-keyboard')).toBeVisible()
+
+      // Perform a realistic 100ms mouse hold on the Light theme button
+      const lightBtn = page.getByRole('button', { name: 'Light' })
+      await lightBtn.scrollIntoViewIfNeeded()
+      const lightBox = await lightBtn.boundingBox()
+      expect(lightBox).not.toBeNull()
+      await page.mouse.move(lightBox!.x + lightBox!.width / 2, lightBox!.y + lightBox!.height / 2)
+      await page.mouse.down()
+      await page.waitForTimeout(100)
+      await page.mouse.up()
+
+      await expect(page.getByTestId('homeos-shell')).toHaveAttribute('data-theme', 'light')
+
+      // Click the close button directly at its center (over the X icon)
+      const closeBox = await closeBtn.boundingBox()
+      expect(closeBox).not.toBeNull()
+      await page.mouse.click(closeBox!.x + closeBox!.width / 2, closeBox!.y + closeBox!.height / 2)
+
+      await expect(closeBtn).toBeHidden()
+    } finally {
+      await app.close()
+      removeDirSafe(userDataDir)
+    }
+  })
 })

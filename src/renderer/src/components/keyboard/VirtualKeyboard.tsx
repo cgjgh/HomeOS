@@ -136,7 +136,7 @@ export function VirtualKeyboard({
       onMouseDown={(e) => e.preventDefault()}
       onPointerDown={(e) => e.stopPropagation()}
       className={cn(
-        'pointer-events-auto shrink-0 border-t px-2 pt-2 pb-2.5 shadow-2xl select-none',
+        'app-no-drag pointer-events-auto shrink-0 border-t px-2 pt-2 pb-2.5 shadow-2xl select-none',
         floating ? 'fixed inset-x-0 bottom-0 z-[70]' : 'relative z-30'
       )}
       style={{

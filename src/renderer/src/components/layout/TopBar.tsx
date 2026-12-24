@@ -18,6 +18,8 @@ export function TopBar(): React.JSX.Element {
   const searchQuery = useAppStore((s) => s.searchQuery)
   const isFullscreen = useAppStore((s) => s.isFullscreen)
   const isMaximized = useAppStore((s) => s.isMaximized)
+  const activeDialog = useAppStore((s) => s.activeDialog)
+  const pendingProtectedDialog = useAppStore((s) => s.pendingProtectedDialog)
   const requiresRestart = useAppStore((s) => s.requiresRestart)
   const toggleSidebar = useAppStore((s) => s.toggleSidebar)
   const toggleTheme = useAppStore((s) => s.toggleTheme)
@@ -34,6 +36,7 @@ export function TopBar(): React.JSX.Element {
   const keyboardVisible = useKeyboardStore((s) => s.visible)
   const toggleKeyboard = useKeyboardStore((s) => s.toggleManual)
   const hasLockPassword = useLockStore((s) => s.hasPassword)
+  const isLocked = useLockStore((s) => s.isLocked)
   const lockNow = useLockStore((s) => s.lockNow)
   const stats = useSystemStore((s) => s.stats)
   const weatherEnabled = useWeatherStore((s) => s.enabled)
@@ -44,6 +47,8 @@ export function TopBar(): React.JSX.Element {
   const activeService = activeServiceId ? findServiceById(config, activeServiceId)?.service : null
   const effectiveTheme = resolveTheme(settings.theme)
   const showWindowControls = !appInfo?.isKiosk && !isFullscreen
+  const isModalOpen = activeDialog !== null || pendingProtectedDialog !== null || isLocked
+  const canDragWindow = !isModalOpen && !isFullscreen && !appInfo?.isKiosk
   const isOnline = Boolean(stats?.network?.ip4)
 
   const handleReload = (): void => {
@@ -59,7 +64,10 @@ export function TopBar(): React.JSX.Element {
 
   return (
     <header
-      className="wallpaper-glass app-drag flex h-16 shrink-0 items-center justify-between gap-3 border-b px-3"
+      className={cn(
+        'wallpaper-glass flex h-16 shrink-0 items-center justify-between gap-3 border-b px-3',
+        canDragWindow && 'app-drag'
+      )}
       style={{
         backgroundColor: 'var(--bg-surface)',
         borderColor: 'var(--border-subtle)'
