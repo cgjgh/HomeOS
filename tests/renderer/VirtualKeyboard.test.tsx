@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { DEFAULT_APP_SETTINGS } from '@shared/schemas'
@@ -60,6 +60,7 @@ describe('VirtualKeyboard & KeyboardSettingsDialog', () => {
     const kb = await screen.findByTestId('virtual-keyboard')
     expect(kb).toHaveAttribute('data-layout', 'default')
     expect(kb).toHaveAttribute('data-target', 'shell')
+    expect(within(kb).queryByText('Shell Input')).not.toBeInTheDocument()
 
     await user.click(within(kb).getByRole('button', { name: 'n' }))
     await user.click(within(kb).getByRole('button', { name: 'o' }))
@@ -104,5 +105,89 @@ describe('VirtualKeyboard & KeyboardSettingsDialog', () => {
     await user.click(search)
 
     expect(screen.queryByTestId('virtual-keyboard')).not.toBeInTheDocument()
+  })
+
+  it('auto-hides on shell blur, stays open on keyboard keys and input switches', async () => {
+    createMockHomeOsApi()
+    const user = userEvent.setup()
+    render(<App />)
+
+    await user.click(within(await screen.findByTestId('sidebar')).getByRole('button', { name: 'Keyboard Settings' }))
+    const dialog = await screen.findByTestId('keyboard-settings-dialog')
+
+    const textInput = within(dialog).getByLabelText('Test Text Input')
+    const numInput = within(dialog).getByLabelText('Test Numeric Input')
+    await user.click(textInput)
+
+    const kb = await screen.findByTestId('virtual-keyboard')
+    expect(kb).toHaveAttribute('data-layout', 'default')
+
+    // Clicking a virtual keyboard key keeps the keyboard visible
+    await user.click(within(kb).getByRole('button', { name: 'a' }))
+    expect(screen.getByTestId('virtual-keyboard')).toBeInTheDocument()
+
+    // Switching directly to another editable input keeps it visible and updates layout
+    await user.click(numInput)
+    expect(screen.getByTestId('virtual-keyboard')).toHaveAttribute('data-layout', 'numeric')
+
+    // Focusing a non-editable element auto-hides the keyboard
+    await user.click(within(dialog).getByRole('button', { name: 'Reset Defaults' }))
+    await waitFor(() => {
+      expect(screen.queryByTestId('virtual-keyboard')).not.toBeInTheDocument()
+    })
+  })
+
+  it('keeps keyboard open on shell blur and view blur when Auto-Hide on Focus Loss is disabled', async () => {
+    const api = createMockHomeOsApi({ keyboardAutoHideOnBlur: false })
+    let emitViewBlur: ((evt: { serviceId: string }) => void) | undefined
+    api.onViewInputBlur = (cb: (evt: { serviceId: string }) => void) => {
+      emitViewBlur = cb
+      return () => undefined
+    }
+    const user = userEvent.setup()
+    render(<App />)
+
+    const search = await screen.findByRole('searchbox', { name: 'Search services' })
+    await user.click(search)
+    await screen.findByTestId('virtual-keyboard')
+
+    // Blur shell input onto non-editable heading
+    await user.click(screen.getByRole('heading', { name: 'Dashboard' }))
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(screen.getByTestId('virtual-keyboard')).toBeInTheDocument()
+
+    // Embedded view blur should also be ignored when disabled
+    act(() => {
+      useKeyboardStore.getState().openForView('plc', 'text', true)
+    })
+    act(() => {
+      emitViewBlur?.({ serviceId: 'plc' })
+    })
+    expect(useKeyboardStore.getState().visible).toBe(true)
+    expect(screen.getByTestId('virtual-keyboard')).toBeInTheDocument()
+  })
+
+  it('auto-hides view-targeted keyboard on non-input shell chrome tap, but not on keyboard key tap', async () => {
+    createMockHomeOsApi({ keyboardAutoHideOnBlur: true })
+    const user = userEvent.setup()
+    render(<App />)
+
+    await screen.findByRole('heading', { name: 'Dashboard' })
+
+    act(() => {
+      useKeyboardStore.getState().openForView('plc', 'text', true)
+    })
+    const kb = await screen.findByTestId('virtual-keyboard')
+    expect(kb).toHaveAttribute('data-target', 'view')
+
+    // Tapping a virtual keyboard key keeps the view-targeted keyboard open
+    await user.click(within(kb).getByRole('button', { name: 'a' }))
+    expect(screen.getByTestId('virtual-keyboard')).toBeInTheDocument()
+
+    // Tapping non-editable shell chrome hides it
+    await user.click(screen.getByRole('heading', { name: 'Dashboard' }))
+    await waitFor(() => {
+      expect(screen.queryByTestId('virtual-keyboard')).not.toBeInTheDocument()
+    })
   })
 })

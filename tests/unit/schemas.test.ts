@@ -18,6 +18,7 @@ describe('shared schemas', () => {
       sidebarCollapsed: false,
       maxWarmViews: 4,
       keyboardShowOnFocus: true,
+      keyboardAutoHideOnBlur: true,
       keyboardAutoNumeric: true,
       keyboardScale: 'normal',
       startupServiceId: null,

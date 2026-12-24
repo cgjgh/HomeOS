@@ -36,6 +36,7 @@ export function KeyboardSettingsDialog(): React.JSX.Element {
   const handleResetDefaults = (): void => {
     void updateSettings({
       keyboardShowOnFocus: true,
+      keyboardAutoHideOnBlur: true,
       keyboardAutoNumeric: true,
       keyboardScale: 'normal'
     })
@@ -112,6 +113,31 @@ export function KeyboardSettingsDialog(): React.JSX.Element {
                   id="kb-show-on-focus"
                   checked={settings.keyboardShowOnFocus}
                   onCheckedChange={(checked) => void updateSettings({ keyboardShowOnFocus: checked })}
+                  className="relative h-7 w-12 shrink-0 cursor-pointer rounded-full border border-transparent transition-colors data-[state=checked]:bg-[var(--accent)] data-[state=unchecked]:bg-zinc-600"
+                >
+                  <Switch.Thumb className="block h-5.5 w-5.5 translate-x-0.5 rounded-full bg-white shadow transition-transform data-[state=checked]:translate-x-[22px]" />
+                </Switch.Root>
+              </div>
+
+              <div
+                className="flex items-center justify-between gap-4 rounded-xl border px-4 py-3"
+                style={{
+                  backgroundColor: 'var(--bg-elevated)',
+                  borderColor: 'var(--border-subtle)'
+                }}
+              >
+                <div>
+                  <label htmlFor="kb-auto-hide-on-blur" className="block cursor-pointer text-sm font-medium">
+                    Auto-Hide on Focus Loss
+                  </label>
+                  <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                    Automatically hide the keyboard when an input loses focus.
+                  </p>
+                </div>
+                <Switch.Root
+                  id="kb-auto-hide-on-blur"
+                  checked={settings.keyboardAutoHideOnBlur}
+                  onCheckedChange={(checked) => void updateSettings({ keyboardAutoHideOnBlur: checked })}
                   className="relative h-7 w-12 shrink-0 cursor-pointer rounded-full border border-transparent transition-colors data-[state=checked]:bg-[var(--accent)] data-[state=unchecked]:bg-zinc-600"
                 >
                   <Switch.Thumb className="block h-5.5 w-5.5 translate-x-0.5 rounded-full bg-white shadow transition-transform data-[state=checked]:translate-x-[22px]" />

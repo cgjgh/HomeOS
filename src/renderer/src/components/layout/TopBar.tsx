@@ -208,6 +208,7 @@ export function TopBar(): React.JSX.Element {
 
         <button
           type="button"
+          data-keyboard-toggle="true"
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => toggleKeyboard()}
           aria-label="Toggle virtual keyboard"

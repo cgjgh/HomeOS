@@ -16,6 +16,7 @@ export const AppSettingsSchema = z.object({
   sidebarCollapsed: z.boolean().default(false),
   maxWarmViews: z.number().int().min(1).max(12).default(4),
   keyboardShowOnFocus: z.boolean().default(true),
+  keyboardAutoHideOnBlur: z.boolean().default(true),
   keyboardAutoNumeric: z.boolean().default(true),
   keyboardScale: KeyboardScaleSchema.default('normal'),
   startupServiceId: z.string().nullable().default(null),

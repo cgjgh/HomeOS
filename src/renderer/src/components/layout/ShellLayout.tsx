@@ -30,6 +30,13 @@ import { LockScreenOverlay } from '@/components/lock/LockScreenOverlay'
 import { AdminGateDialog } from '@/components/lock/AdminGateDialog'
 import { UpdateBanner } from '@/components/updater/UpdateBanner'
 
+function isKeyboardControl(node: EventTarget | null): boolean {
+  return (
+    node instanceof Element &&
+    Boolean(node.closest('[data-testid="virtual-keyboard"], [data-keyboard-toggle="true"]'))
+  )
+}
+
 export function ShellLayout(): React.JSX.Element {
   const lastShellInputRef = useRef<HTMLElement | null>(null)
   const lastActivitySentRef = useRef(0)
@@ -127,11 +134,20 @@ export function ShellLayout(): React.JSX.Element {
     }
   }, [])
 
-  // Track shell input focus to auto-open virtual keyboard when enabled
+  // Track shell input focus/blur to auto-open and auto-hide virtual keyboard when enabled
   useEffect(() => {
+    let blurTimer: number | null = null
+    const clearBlurTimer = (): void => {
+      if (blurTimer !== null) {
+        window.clearTimeout(blurTimer)
+        blurTimer = null
+      }
+    }
+
     const handleFocusIn = (event: FocusEvent): void => {
       const target = findEditableTarget(event.target)
       if (!target) return
+      clearBlurTimer()
       lastShellInputRef.current = target
       setLastShellTarget(target)
       const currentSettings = useAppStore.getState().settings
@@ -142,11 +158,55 @@ export function ShellLayout(): React.JSX.Element {
       }
     }
 
+    const handleFocusOut = (event: FocusEvent): void => {
+      if (!findEditableTarget(event.target) && !isKeyboardControl(event.target)) return
+      if (!useAppStore.getState().settings.keyboardAutoHideOnBlur) return
+      if (isKeyboardControl(event.relatedTarget)) return
+
+      clearBlurTimer()
+      blurTimer = window.setTimeout(() => {
+        blurTimer = null
+        if (!useAppStore.getState().settings.keyboardAutoHideOnBlur) return
+        const kb = useKeyboardStore.getState()
+        if (!kb.visible || kb.targetMode !== 'shell') return
+        const active = document.activeElement
+        if (findEditableTarget(active) || isKeyboardControl(active)) return
+        kb.hide()
+      }, 50)
+    }
+
+    const handlePointerDown = (event: PointerEvent): void => {
+      if (!useAppStore.getState().settings.keyboardAutoHideOnBlur) return
+      const kb = useKeyboardStore.getState()
+      if (!kb.visible || kb.targetMode !== 'view') return
+      if (isKeyboardControl(event.target) || findEditableTarget(event.target)) return
+      kb.hide()
+    }
+
     document.addEventListener('focusin', handleFocusIn, true)
+    document.addEventListener('focusout', handleFocusOut, true)
+    document.addEventListener('pointerdown', handlePointerDown, true)
     return () => {
+      clearBlurTimer()
       document.removeEventListener('focusin', handleFocusIn, true)
+      document.removeEventListener('focusout', handleFocusOut, true)
+      document.removeEventListener('pointerdown', handlePointerDown, true)
     }
   }, [])
+
+  // Hide stale shell keyboard when a dialog closes or lock state changes without focus on an input
+  useEffect(() => {
+    if (!useAppStore.getState().settings.keyboardAutoHideOnBlur) return
+    const kb = useKeyboardStore.getState()
+    if (
+      kb.visible &&
+      kb.targetMode === 'shell' &&
+      !findEditableTarget(document.activeElement) &&
+      !isKeyboardControl(document.activeElement)
+    ) {
+      kb.hide()
+    }
+  }, [activeDialog, pendingProtectedDialog, isLocked])
 
   // Hide embedded-view keyboard if user leaves the service view
   useEffect(() => {

@@ -61,6 +61,7 @@ export function App(): React.JSX.Element {
       }
     })
     const unsubViewBlur = window.homeos?.onViewInputBlur((evt) => {
+      if (!useAppStore.getState().settings.keyboardAutoHideOnBlur) return
       const kb = useKeyboardStore.getState()
       if (kb.targetMode === 'view' && kb.targetServiceId === evt.serviceId) {
         kb.hide()

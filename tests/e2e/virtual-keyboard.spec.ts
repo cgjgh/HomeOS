@@ -149,7 +149,7 @@ test.describe('Virtual Keyboard & Embedded Input Bridge', () => {
       await expect(numInput).toHaveValue('42')
 
       await dialog.getByLabel('Show on Focus').click()
-      await kb.getByRole('button', { name: 'Hide virtual keyboard' }).click()
+      await expect(kb).toBeHidden()
     } finally {
       await app1.close()
     }
@@ -161,6 +161,40 @@ test.describe('Virtual Keyboard & Embedded Input Bridge', () => {
       await expect(page2.getByTestId('virtual-keyboard')).toBeHidden()
     } finally {
       await app2.close()
+      removeDirSafe(userDataDir)
+    }
+  })
+
+  test('auto-hides on shell input blur and respects Auto-Hide on Focus Loss toggle', async () => {
+    const userDataDir = createTempDir()
+    const app = await launchHomeOs(userDataDir)
+    try {
+      const page = await app.firstWindow()
+      const search = page.getByRole('searchbox', { name: 'Search services' })
+      await search.click()
+      const kb = page.getByTestId('virtual-keyboard')
+      await expect(kb).toBeVisible()
+
+      // Clicking non-input shell heading blurs the input and auto-hides the keyboard
+      await page.getByRole('heading', { name: 'Dashboard' }).click()
+      await expect(kb).toBeHidden()
+
+      // Disable Auto-Hide on Focus Loss in Keyboard Settings and verify blur keeps it open
+      await page.getByTestId('sidebar').getByRole('button', { name: 'Keyboard Settings' }).click()
+      const dialog = page.getByTestId('keyboard-settings-dialog')
+      await expect(dialog).toBeVisible()
+
+      const autoHideSwitch = dialog.getByLabel('Auto-Hide on Focus Loss')
+      await expect(autoHideSwitch).toBeChecked()
+      await autoHideSwitch.click()
+      await expect(autoHideSwitch).not.toBeChecked()
+
+      await dialog.getByLabel('Test Text Input').click()
+      await expect(kb).toBeVisible()
+      await dialog.getByText('Keyboard Size').click()
+      await expect(kb).toBeVisible()
+    } finally {
+      await app.close()
       removeDirSafe(userDataDir)
     }
   })

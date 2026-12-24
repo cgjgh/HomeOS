@@ -80,7 +80,7 @@ export function AdminGateDialog(): React.JSX.Element {
       setErrorMessage(result.error ?? 'Incorrect password.')
       setPassword('')
       setNowMs(Date.now())
-      if (!usePinPad) inputRef.current?.focus()
+      if (!usePinPad) window.setTimeout(() => inputRef.current?.focus(), 0)
     }
   }
 
@@ -177,6 +177,7 @@ export function AdminGateDialog(): React.JSX.Element {
               {!usePinPad && (
                 <button
                   type="button"
+                  data-keyboard-toggle="true"
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => toggleKeyboard()}
                   aria-label="Toggle admin keyboard"
