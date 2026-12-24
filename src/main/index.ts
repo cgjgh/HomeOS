@@ -9,6 +9,7 @@ import { createLockScreenController } from './security/lockScreenController'
 import { createTlsTrustStore } from './security/tlsTrustStore'
 import { createServicesStore } from './services/servicesStore'
 import { createSystemAdapter } from './system/createSystemAdapter'
+import { createElectronUpdaterBackend, UpdaterController } from './updater/updaterController'
 import { createElectronViewFactory, ViewManager } from './views/viewManager'
 import { createMainWindow } from './window/createMainWindow'
 import { WindowEffectsController } from './window/windowEffects'
@@ -46,6 +47,17 @@ if (!bootSettings.enableGpuAcceleration) {
 let mainWindow: BrowserWindow | null = null
 const effects = new WindowEffectsController()
 const systemAdapter = createSystemAdapter({ dryRunPower: isTestMode })
+
+const updaterController = new UpdaterController({
+  currentVersion: app.getVersion(),
+  isPackaged: app.isPackaged,
+  backend: app.isPackaged ? createElectronUpdaterBackend() : undefined,
+  onStateChanged: (state) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send(IPC_CHANNELS.UPDATER_STATE_CHANGED, state)
+    }
+  }
+})
 
 const lockScreenController = createLockScreenController(app.getPath('userData'), {
   getSystemIdleTimeSeconds: () => powerMonitor.getSystemIdleTime(),
@@ -131,6 +143,7 @@ if (!gotSingleInstanceLock) {
       tlsTrustStore,
       lockScreenController,
       systemAdapter,
+      updaterController,
       viewManager,
       effects,
       getMainWindow: () => mainWindow,

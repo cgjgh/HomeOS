@@ -14,6 +14,7 @@ import type {
   UpdateLockSettingsInput
 } from '@shared/lockSchemas'
 import type { NetworkInterfaceInfo, SystemStats, WifiNetworkInfo } from '@shared/systemSchemas'
+import type { UpdaterState } from '@shared/updaterSchemas'
 import {
   normalizeHostKey,
   type TrustedHostEntry,
@@ -122,6 +123,7 @@ export function createMockHomeOsApi(
   let trustedHosts: TrustedHostEntry[] = structuredClone(initialTrustedHosts)
   let fullscreen = false
   let mockPassword: string | null = null
+  const updaterState: UpdaterState = { status: 'unsupported', currentVersion: '0.1.0' }
   let lockState: LockScreenPublicState = {
     isEnabled: false,
     hasPassword: false,
@@ -368,6 +370,11 @@ export function createMockHomeOsApi(
       ok: true as const,
       data: { action, dryRun: true, message: `Simulated ${action} (dry-run test mode).` }
     })),
+    getUpdaterState: vi.fn(async () => ({ ok: true as const, data: { ...updaterState } })),
+    checkForUpdates: vi.fn(async () => ({ ok: true as const, data: { ...updaterState } })),
+    downloadUpdate: vi.fn(async () => ({ ok: true as const, data: { ...updaterState } })),
+    installUpdate: vi.fn(async () => ({ ok: true as const, data: undefined })),
+    onUpdaterStateChanged: vi.fn(() => () => undefined),
     reload: vi.fn(async () => ({ ok: true as const, data: undefined })),
     forceReload: vi.fn(async () => ({ ok: true as const, data: undefined })),
     relaunch: vi.fn(async () => ({ ok: true as const, data: undefined })),

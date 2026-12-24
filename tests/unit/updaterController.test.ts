@@ -1,0 +1,97 @@
+import { describe, expect, it, vi } from 'vitest'
+import {
+  UpdaterController,
+  type UpdaterBackend
+} from '@main/updater/updaterController'
+import type { UpdaterState } from '@shared/updaterSchemas'
+
+function createFakeUpdaterBackend() {
+  const listeners = new Map<string, Array<(...args: unknown[]) => void>>()
+  const backend: UpdaterBackend & { emit: (event: string, ...args: unknown[]) => void } = {
+    autoDownload: true,
+    autoInstallOnAppQuit: false,
+    checkForUpdates: vi.fn(async () => undefined),
+    downloadUpdate: vi.fn(async () => undefined),
+    quitAndInstall: vi.fn(),
+    on: (event, listener) => {
+      const list = listeners.get(event) ?? []
+      list.push(listener as (...args: unknown[]) => void)
+      listeners.set(event, list)
+    },
+    emit: (event, ...args) => {
+      for (const fn of listeners.get(event) ?? []) {
+        fn(...args)
+      }
+    }
+  }
+  return backend
+}
+
+describe('UpdaterController', () => {
+  it('reports unsupported cleanly when unpackaged', async () => {
+    const controller = new UpdaterController({
+      currentVersion: '0.1.0',
+      isPackaged: false
+    })
+
+    expect(controller.getState()).toEqual({ status: 'unsupported', currentVersion: '0.1.0' })
+    const checked = await controller.checkForUpdates()
+    expect(checked.status).toBe('unsupported')
+    controller.installUpdate()
+  })
+
+  it('transitions through available -> downloading -> downloaded -> install', async () => {
+    const backend = createFakeUpdaterBackend()
+    const events: UpdaterState[] = []
+    const controller = new UpdaterController({
+      currentVersion: '0.1.0',
+      isPackaged: true,
+      backend,
+      onStateChanged: (s) => events.push(s)
+    })
+
+    expect(backend.autoDownload).toBe(false)
+    expect(backend.autoInstallOnAppQuit).toBe(true)
+
+    await controller.checkForUpdates()
+    expect(backend.checkForUpdates).toHaveBeenCalledTimes(1)
+
+    backend.emit('update-available', { version: '0.2.0', releaseNotes: 'Bug fixes' })
+    expect(controller.getState().status).toBe('available')
+    expect(controller.getState().availableVersion).toBe('0.2.0')
+
+    // Install ignored before download completes
+    controller.installUpdate()
+    expect(backend.quitAndInstall).not.toHaveBeenCalled()
+
+    await controller.downloadUpdate()
+    expect(backend.downloadUpdate).toHaveBeenCalledTimes(1)
+
+    backend.emit('download-progress', { percent: 142.8 })
+    expect(controller.getState().downloadPercent).toBe(100)
+
+    backend.emit('update-downloaded', { version: '0.2.0' })
+    expect(controller.getState().status).toBe('downloaded')
+
+    controller.installUpdate()
+    expect(backend.quitAndInstall).toHaveBeenCalledTimes(1)
+    expect(events.length).toBeGreaterThanOrEqual(4)
+  })
+
+  it('handles not-available and error events gracefully', async () => {
+    const backend = createFakeUpdaterBackend()
+    const controller = new UpdaterController({
+      currentVersion: '0.1.0',
+      isPackaged: true,
+      backend
+    })
+
+    backend.emit('update-not-available', { version: '0.1.0' })
+    expect(controller.getState().status).toBe('not-available')
+
+    vi.mocked(backend.checkForUpdates).mockRejectedValueOnce(new Error('Network offline'))
+    const errState = await controller.checkForUpdates()
+    expect(errState.status).toBe('error')
+    expect(errState.error).toBe('Network offline')
+  })
+})

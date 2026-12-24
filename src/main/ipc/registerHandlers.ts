@@ -61,11 +61,13 @@ import {
   type SystemStats,
   type WifiNetworkInfo
 } from '@shared/systemSchemas'
+import type { UpdaterState } from '@shared/updaterSchemas'
 import type { ConfigStore } from '../config/configStore'
 import type { LockScreenController } from '../security/lockScreenController'
 import type { TlsTrustStore } from '../security/tlsTrustStore'
 import { serializeServicesYaml, validateServicesYaml } from '../services/servicesValidator'
 import type { SystemAdapter } from '../system/types'
+import type { UpdaterController } from '../updater/updaterController'
 import type { ViewManager } from '../views/viewManager'
 import type { WindowEffectsController } from '../window/windowEffects'
 import { computeRestartRequirements, IpcAppError, registerIpcHandler } from './ipcRouter'
@@ -78,6 +80,7 @@ export interface RegisterHandlersDeps {
   tlsTrustStore: TlsTrustStore
   lockScreenController: LockScreenController
   systemAdapter: SystemAdapter
+  updaterController: UpdaterController
   viewManager: ViewManager
   effects: WindowEffectsController
   getMainWindow: () => BrowserWindow | null
@@ -96,6 +99,7 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
     tlsTrustStore,
     lockScreenController,
     systemAdapter,
+    updaterController,
     viewManager,
     effects,
     getMainWindow,
@@ -401,6 +405,37 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
     IPC_CHANNELS.NETWORK_APPLY_IP_CONFIG,
     ApplyIpConfigInputSchema,
     (input) => systemAdapter.applyIpConfig(input)
+  )
+
+  // --- Auto-Updater ---
+  registerIpcHandler<void, UpdaterState>(
+    ipcMain,
+    IPC_CHANNELS.UPDATER_GET_STATE,
+    null,
+    () => updaterController.getState()
+  )
+
+  registerIpcHandler<void, UpdaterState>(
+    ipcMain,
+    IPC_CHANNELS.UPDATER_CHECK,
+    null,
+    () => updaterController.checkForUpdates()
+  )
+
+  registerIpcHandler<void, UpdaterState>(
+    ipcMain,
+    IPC_CHANNELS.UPDATER_DOWNLOAD,
+    null,
+    () => updaterController.downloadUpdate()
+  )
+
+  registerIpcHandler<void, void>(
+    ipcMain,
+    IPC_CHANNELS.UPDATER_INSTALL,
+    null,
+    () => {
+      updaterController.installUpdate()
+    }
   )
 
   // --- App Lifecycle ---

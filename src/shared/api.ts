@@ -36,6 +36,7 @@ import type {
   SystemStats,
   WifiNetworkInfo
 } from './systemSchemas'
+import type { UpdaterState } from './updaterSchemas'
 
 export interface HomeOsApi {
   getAppInfo: () => Promise<IpcResult<AppInfo>>
@@ -74,6 +75,11 @@ export interface HomeOsApi {
   disconnectWifi: (iface: string) => Promise<IpcResult<void>>
   applyIpConfig: (input: ApplyIpConfigInput) => Promise<IpcResult<void>>
   powerAction: (action: PowerAction) => Promise<IpcResult<PowerActionResult>>
+  getUpdaterState: () => Promise<IpcResult<UpdaterState>>
+  checkForUpdates: () => Promise<IpcResult<UpdaterState>>
+  downloadUpdate: () => Promise<IpcResult<UpdaterState>>
+  installUpdate: () => Promise<IpcResult<void>>
+  onUpdaterStateChanged: (callback: (state: UpdaterState) => void) => () => void
   reload: () => Promise<IpcResult<void>>
   forceReload: () => Promise<IpcResult<void>>
   relaunch: () => Promise<IpcResult<void>>

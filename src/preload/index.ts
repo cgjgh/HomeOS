@@ -17,6 +17,7 @@ import type {
   ConnectWifiInput,
   PowerAction
 } from '@shared/systemSchemas'
+import type { UpdaterState } from '@shared/updaterSchemas'
 
 const homeOsApi: HomeOsApi = {
   getAppInfo: () => ipcRenderer.invoke(IPC_CHANNELS.APP_GET_INFO),
@@ -96,6 +97,19 @@ const homeOsApi: HomeOsApi = {
   disconnectWifi: (iface: string) => ipcRenderer.invoke(IPC_CHANNELS.NETWORK_DISCONNECT_WIFI, { iface }),
   applyIpConfig: (input: ApplyIpConfigInput) => ipcRenderer.invoke(IPC_CHANNELS.NETWORK_APPLY_IP_CONFIG, input),
   powerAction: (action: PowerAction) => ipcRenderer.invoke(IPC_CHANNELS.SYSTEM_POWER_ACTION, { action }),
+  getUpdaterState: () => ipcRenderer.invoke(IPC_CHANNELS.UPDATER_GET_STATE),
+  checkForUpdates: () => ipcRenderer.invoke(IPC_CHANNELS.UPDATER_CHECK),
+  downloadUpdate: () => ipcRenderer.invoke(IPC_CHANNELS.UPDATER_DOWNLOAD),
+  installUpdate: () => ipcRenderer.invoke(IPC_CHANNELS.UPDATER_INSTALL),
+  onUpdaterStateChanged: (callback: (state: UpdaterState) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, payload: UpdaterState): void => {
+      callback(payload)
+    }
+    ipcRenderer.on(IPC_CHANNELS.UPDATER_STATE_CHANGED, listener)
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.UPDATER_STATE_CHANGED, listener)
+    }
+  },
   reload: () => ipcRenderer.invoke(IPC_CHANNELS.APP_RELOAD),
   forceReload: () => ipcRenderer.invoke(IPC_CHANNELS.APP_FORCE_RELOAD),
   relaunch: () => ipcRenderer.invoke(IPC_CHANNELS.APP_RELAUNCH),

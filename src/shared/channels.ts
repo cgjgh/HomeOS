@@ -43,7 +43,12 @@ export const IPC_CHANNELS = {
   NETWORK_SCAN_WIFI: 'network:scan-wifi',
   NETWORK_CONNECT_WIFI: 'network:connect-wifi',
   NETWORK_DISCONNECT_WIFI: 'network:disconnect-wifi',
-  NETWORK_APPLY_IP_CONFIG: 'network:apply-ip-config'
+  NETWORK_APPLY_IP_CONFIG: 'network:apply-ip-config',
+  UPDATER_GET_STATE: 'updater:get-state',
+  UPDATER_CHECK: 'updater:check',
+  UPDATER_DOWNLOAD: 'updater:download',
+  UPDATER_INSTALL: 'updater:install',
+  UPDATER_STATE_CHANGED: 'updater:state-changed'
 } as const
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS]

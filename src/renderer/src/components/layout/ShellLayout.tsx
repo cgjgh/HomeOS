@@ -18,6 +18,7 @@ import { NetworkSettingsDialog } from '@/components/settings/NetworkSettingsDial
 import { PowerControlsDialog } from '@/components/settings/PowerControlsDialog'
 import { VirtualKeyboard } from '@/components/keyboard/VirtualKeyboard'
 import { LockScreenOverlay } from '@/components/lock/LockScreenOverlay'
+import { UpdateBanner } from '@/components/updater/UpdateBanner'
 
 export function ShellLayout(): React.JSX.Element {
   const lastShellInputRef = useRef<HTMLElement | null>(null)
@@ -132,6 +133,7 @@ export function ShellLayout(): React.JSX.Element {
       }}
     >
       <TopBar />
+      <UpdateBanner />
 
       {bannerError && (
         <div

@@ -1,0 +1,50 @@
+appId: com.homeos.kiosk
+productName: HomeOS
+directories:
+  output: release
+files:
+  - out/**/*
+  - package.json
+asar: true
+linux:
+  target:
+    - target: deb
+      arch:
+        - arm64
+        - x64
+    - target: AppImage
+      arch:
+        - arm64
+        - x64
+  category: Utility
+  maintainer: HomeOS <noreply@homeos.local>
+  synopsis: Touch-first kiosk dashboard shell for Raspberry Pi 4/5 and Windows
+  executableArgs:
+    - --ozone-platform=wayland
+    - --enable-features=UseOzonePlatform
+deb:
+  depends:
+    - libgtk-3-0
+    - libnotify4
+    - libnss3
+    - libxss1
+    - libxtst6
+    - libasound2t64 | libasound2
+    - libgbm1
+    - network-manager
+win:
+  signAndEditExecutable: false
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+publish:
+  - provider: github
+    owner: homeos
+    repo: HomeOS

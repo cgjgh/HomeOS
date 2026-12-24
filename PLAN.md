@@ -57,7 +57,7 @@ Greenfield rebuild targeting **Raspberry Pi 4/5 (Linux ARM64)** and **Windows (x
 - Power Controls dialog (confirmed Reboot, Shutdown, Quit Kiosk).
 - Extensive unit tests (mocked D-Bus/execFile, CIDR math, command-injection safety), component tests, and E2E tests.
 
-### Phase 7 — Packaging, Raspberry Pi Wayland Kiosk Setup, Auto-Updater & CI/CD
+### Phase 7 — Packaging, Raspberry Pi Wayland Kiosk Setup, Auto-Updater & CI/CD *(Done)*
 - `electron-builder` targets: Linux ARM64 `.deb` & `.AppImage`, Windows x64 NSIS & portable.
 - Raspberry Pi deployment templates (`systemd` service with `labwc`/`cage` + `--ozone-platform=wayland`, Polkit rules for non-root NetworkManager/power).
 - `electron-updater` integration + UI notification banner.

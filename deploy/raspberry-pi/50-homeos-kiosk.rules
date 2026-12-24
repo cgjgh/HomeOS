@@ -1,0 +1,21 @@
+// Polkit authorization rule for the non-root `homeos` kiosk user.
+// Allows managing Wi-Fi/Ethernet via NetworkManager and reboot/shutdown via
+// systemd-logind without granting passwordless full sudo.
+
+polkit.addRule(function (action, subject) {
+  if (subject.user !== 'homeos') {
+    return polkit.Result.NOT_HANDLED;
+  }
+
+  if (
+    action.id.indexOf('org.freedesktop.NetworkManager.') === 0 ||
+    action.id === 'org.freedesktop.login1.reboot' ||
+    action.id === 'org.freedesktop.login1.reboot-multiple-sessions' ||
+    action.id === 'org.freedesktop.login1.power-off' ||
+    action.id === 'org.freedesktop.login1.power-off-multiple-sessions'
+  ) {
+    return polkit.Result.YES;
+  }
+
+  return polkit.Result.NOT_HANDLED;
+});

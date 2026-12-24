@@ -8,6 +8,7 @@ import { useAppStore } from '@/stores/useAppStore'
 import { useViewStore } from '@/stores/useViewStore'
 import { useKeyboardStore } from '@/stores/useKeyboardStore'
 import { useLockStore } from '@/stores/useLockStore'
+import { useUpdaterStore } from '@/stores/useUpdaterStore'
 import { VirtualKeyboard } from '@/components/keyboard/VirtualKeyboard'
 
 const THEME_OPTIONS: { value: ThemeMode; label: string; icon: string }[] = [
@@ -38,6 +39,7 @@ export function AppSettingsDialog(): React.JSX.Element {
   const revokeHost = useViewStore((s) => s.revokeHost)
   const refreshPoolStatus = useViewStore((s) => s.refreshPoolStatus)
   const kbVisible = useKeyboardStore((s) => s.visible)
+  const updater = useUpdaterStore()
 
   const lockState = useLockStore()
   const [lockEnabled, setLockEnabled] = useState(lockState.isEnabled)
@@ -512,6 +514,49 @@ export function AppSettingsDialog(): React.JSX.Element {
                 checked={settings.backupOnSave}
                 onCheckedChange={(checked) => void updateSettings({ backupOnSave: checked })}
               />
+            </section>
+
+            <section className="flex flex-col gap-3">
+              <h3 className="text-xs font-semibold tracking-wider uppercase" style={{ color: 'var(--text-muted)' }}>
+                Software Updates
+              </h3>
+              <div
+                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3"
+                style={{
+                  backgroundColor: 'var(--bg-elevated)',
+                  borderColor: 'var(--border-subtle)'
+                }}
+              >
+                <div>
+                  <div className="text-sm font-medium">HomeOS v{updater.currentVersion}</div>
+                  <p className="text-xs" data-testid="updater-status-text" style={{ color: 'var(--text-muted)' }}>
+                    {updater.status === 'unsupported'
+                      ? 'Auto-updates are available in packaged builds.'
+                      : updater.status === 'checking'
+                        ? 'Checking for updates...'
+                        : updater.status === 'not-available'
+                          ? 'You are on the latest version.'
+                          : updater.status === 'available'
+                            ? `Version ${updater.availableVersion} is available.`
+                            : updater.status === 'downloading'
+                              ? `Downloading (${updater.downloadPercent ?? 0}%)...`
+                              : updater.status === 'downloaded'
+                                ? `Version ${updater.availableVersion} ready to install.`
+                                : updater.status === 'error'
+                                  ? updater.error ?? 'Update check failed.'
+                                  : 'Check GitHub Releases for updates.'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={updater.status === 'checking' || updater.status === 'downloading'}
+                  onClick={() => void updater.checkForUpdates()}
+                  className="touch-target cursor-pointer rounded-xl border px-3.5 text-xs font-medium hover:bg-[var(--bg-hover)] disabled:opacity-50"
+                  style={{ borderColor: 'var(--border-subtle)' }}
+                >
+                  Check for Updates
+                </button>
+              </div>
             </section>
 
             <section className="flex flex-col gap-3 border-t pt-5" style={{ borderColor: 'var(--border-subtle)' }}>
