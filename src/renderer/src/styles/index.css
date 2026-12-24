@@ -76,3 +76,23 @@ body,
   transition-duration: 0.001ms !important;
   scroll-behavior: auto !important;
 }
+
+/* CasaOS-inspired frosted glass surfaces when a wallpaper is active */
+.theme-dark.has-wallpaper {
+  --bg-surface: rgba(17, 17, 23, 0.62);
+  --bg-elevated: rgba(24, 24, 33, 0.68);
+  --bg-hover: rgba(255, 255, 255, 0.12);
+  --border-subtle: rgba(255, 255, 255, 0.14);
+}
+
+.theme-light.has-wallpaper {
+  --bg-surface: rgba(255, 255, 255, 0.68);
+  --bg-elevated: rgba(248, 250, 252, 0.74);
+  --bg-hover: rgba(15, 23, 42, 0.08);
+  --border-subtle: rgba(15, 23, 42, 0.14);
+}
+
+.has-wallpaper .wallpaper-glass {
+  backdrop-filter: blur(16px) saturate(140%);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+}

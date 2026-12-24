@@ -54,6 +54,18 @@ export function DashboardView(): React.JSX.Element {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            onClick={() => requestProtectedDialog('wallpaper-settings')}
+            className="wallpaper-glass touch-target flex cursor-pointer items-center gap-2 rounded-xl border px-4 text-sm font-medium transition-colors hover:bg-[var(--bg-hover)]"
+            style={{
+              backgroundColor: 'var(--bg-surface)',
+              borderColor: 'var(--border-subtle)'
+            }}
+          >
+            <Icon icon="lucide:image" className="h-4 w-4" style={{ color: 'var(--accent)' }} />
+            Wallpaper
+          </button>
+          <button
+            type="button"
             onClick={() => requestProtectedDialog('service-manager')}
             className="touch-target flex cursor-pointer items-center gap-2 rounded-xl px-4 text-sm font-medium text-white transition-colors"
             style={{ backgroundColor: 'var(--accent)' }}
@@ -98,7 +110,7 @@ export function DashboardView(): React.JSX.Element {
 
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <span
-          className="inline-flex items-center gap-1.5 rounded-full border px-3 py-1"
+          className="wallpaper-glass inline-flex items-center gap-1.5 rounded-full border px-3 py-1"
           style={{
             backgroundColor: 'var(--bg-surface)',
             borderColor: 'var(--border-subtle)',
@@ -110,7 +122,7 @@ export function DashboardView(): React.JSX.Element {
         </span>
         {appInfo && (
           <span
-            className="inline-flex items-center gap-1.5 rounded-full border px-3 py-1"
+            className="wallpaper-glass inline-flex items-center gap-1.5 rounded-full border px-3 py-1"
             style={{
               backgroundColor: 'var(--bg-surface)',
               borderColor: 'var(--border-subtle)',
@@ -131,7 +143,7 @@ export function DashboardView(): React.JSX.Element {
         </div>
       ) : filteredGroups.length === 0 ? (
         <div
-          className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed p-12 text-center"
+          className="wallpaper-glass flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed p-12 text-center"
           style={{
             borderColor: 'var(--border-subtle)',
             backgroundColor: 'var(--bg-surface)'

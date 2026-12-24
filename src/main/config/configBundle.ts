@@ -2,12 +2,14 @@ import { ConfigBundleSchema, type ConfigBundle } from '@shared/diagnosticsSchema
 import { type AppSettings } from '@shared/schemas'
 import { type ServicesConfig } from '@shared/servicesSchemas'
 import { type TrustedHostEntry } from '@shared/viewsSchemas'
+import { type WallpaperConfig } from '@shared/wallpaperSchemas'
 import { validateServicesYaml } from '../services/servicesValidator'
 
 export interface CreateConfigBundleInput {
   appSettings: AppSettings
   servicesYaml: string
   trustedHosts: TrustedHostEntry[]
+  wallpaperConfig?: WallpaperConfig
   exportedAt?: string
 }
 
@@ -16,6 +18,7 @@ export interface ParsedConfigBundle {
   servicesConfig: ServicesConfig
   servicesYaml: string
   trustedHosts: TrustedHostEntry[]
+  wallpaperConfig?: WallpaperConfig
   exportedAt: string
 }
 
@@ -25,7 +28,8 @@ export function createConfigBundle(input: CreateConfigBundleInput): ConfigBundle
     exportedAt: input.exportedAt ?? new Date().toISOString(),
     appSettings: input.appSettings,
     servicesYaml: input.servicesYaml,
-    trustedHosts: input.trustedHosts
+    trustedHosts: input.trustedHosts,
+    ...(input.wallpaperConfig ? { wallpaperConfig: input.wallpaperConfig } : {})
   })
 }
 

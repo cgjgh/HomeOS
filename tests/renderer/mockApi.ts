@@ -16,6 +16,13 @@ import type {
 import type { NetworkInterfaceInfo, SystemStats, WifiNetworkInfo } from '@shared/systemSchemas'
 import type { UpdaterState } from '@shared/updaterSchemas'
 import {
+  buildWallpaperMediaUrl,
+  DEFAULT_WALLPAPER_CONFIG,
+  type LocalWallpaperView,
+  type WallpaperPublicState,
+  type WallpaperTarget
+} from '@shared/wallpaperSchemas'
+import {
   normalizeHostKey,
   type TrustedHostEntry,
   type ViewPoolStatus,
@@ -145,6 +152,33 @@ export function createMockHomeOsApi(
     pinPadMode: false,
     failedAttempts: 0,
     lockoutUntil: null
+  }
+  let wallpaperState: WallpaperPublicState = {
+    homescreen: {
+      ...DEFAULT_WALLPAPER_CONFIG.homescreen,
+      resolvedUrl: null,
+      refreshing: false
+    },
+    lockscreen: {
+      ...DEFAULT_WALLPAPER_CONFIG.lockscreen,
+      resolvedUrl: null,
+      refreshing: false
+    },
+    library: []
+  }
+
+  const syncWallpaperResolvedUrls = (): void => {
+    const byId = new Map(wallpaperState.library.map((entry) => [entry.id, entry]))
+    for (const target of ['homescreen', 'lockscreen'] as const) {
+      const slot = wallpaperState[target]
+      if (slot.mode === 'local' && slot.localId) {
+        slot.resolvedUrl = byId.get(slot.localId)?.url ?? null
+      } else if (slot.mode === 'online' && slot.cachedFileName) {
+        slot.resolvedUrl = buildWallpaperMediaUrl(slot.cachedFileName, slot.lastUpdatedAt)
+      } else {
+        slot.resolvedUrl = null
+      }
+    }
   }
 
   const viewStates = new Map<string, ViewState>()
@@ -513,6 +547,90 @@ export function createMockHomeOsApi(
     downloadUpdate: vi.fn(async () => ({ ok: true as const, data: { ...updaterState } })),
     installUpdate: vi.fn(async () => ({ ok: true as const, data: undefined })),
     onUpdaterStateChanged: vi.fn(() => () => undefined),
+    getWallpaperState: vi.fn(async () => ({ ok: true as const, data: structuredClone(wallpaperState) })),
+    updateWallpaperSlot: vi.fn(async (input) => {
+      const target: WallpaperTarget = input.target
+      wallpaperState = {
+        ...wallpaperState,
+        [target]: {
+          ...wallpaperState[target],
+          ...(input.mode !== undefined ? { mode: input.mode } : {}),
+          ...(input.presetId !== undefined ? { presetId: input.presetId } : {}),
+          ...(input.localId !== undefined ? { localId: input.localId } : {}),
+          ...(input.onlineProvider !== undefined ? { onlineProvider: input.onlineProvider } : {}),
+          ...(input.customUrl !== undefined ? { customUrl: input.customUrl.trim() } : {}),
+          ...(input.refreshInterval !== undefined ? { refreshInterval: input.refreshInterval } : {}),
+          ...(input.fit !== undefined ? { fit: input.fit } : {}),
+          ...(input.overlayOpacity !== undefined ? { overlayOpacity: input.overlayOpacity } : {}),
+          ...(input.blurPx !== undefined ? { blurPx: input.blurPx } : {}),
+          ...(target === 'lockscreen' && input.sameAsHomescreen !== undefined
+            ? { sameAsHomescreen: input.sameAsHomescreen }
+            : {})
+        }
+      }
+      syncWallpaperResolvedUrls()
+      return { ok: true as const, data: structuredClone(wallpaperState) }
+    }),
+    importWallpaperImage: vi.fn(async (target?: WallpaperTarget, filePath?: string) => {
+      const id = `local-mock-${wallpaperState.library.length + 1}`
+      const fileName = `${id}.png`
+      const addedAt = new Date().toISOString()
+      const entry: LocalWallpaperView = {
+        id,
+        name: filePath ? filePath.split(/[\\/]/).pop() ?? 'Mock Wallpaper' : `Uploaded ${wallpaperState.library.length + 1}`,
+        fileName,
+        mimeType: 'image/png',
+        sizeBytes: 1024,
+        addedAt,
+        url: buildWallpaperMediaUrl(fileName, addedAt)
+      }
+      wallpaperState.library = [entry, ...wallpaperState.library]
+      if (target) {
+        wallpaperState[target].mode = 'local'
+        wallpaperState[target].localId = id
+        if (target === 'lockscreen') {
+          wallpaperState.lockscreen.sameAsHomescreen = false
+        }
+      }
+      syncWallpaperResolvedUrls()
+      return {
+        ok: true as const,
+        data: {
+          canceled: false,
+          entry,
+          state: structuredClone(wallpaperState)
+        }
+      }
+    }),
+    deleteWallpaperImage: vi.fn(async (id: string) => {
+      wallpaperState.library = wallpaperState.library.filter((entry) => entry.id !== id)
+      for (const target of ['homescreen', 'lockscreen'] as const) {
+        if (wallpaperState[target].localId === id) {
+          wallpaperState[target].localId = null
+          if (wallpaperState[target].mode === 'local') {
+            wallpaperState[target].mode = 'none'
+          }
+        }
+      }
+      syncWallpaperResolvedUrls()
+      return { ok: true as const, data: structuredClone(wallpaperState) }
+    }),
+    refreshOnlineWallpaper: vi.fn(async (target: WallpaperTarget) => {
+      const cachedFileName = `online-${target}-mock.jpg`
+      const nowIso = new Date().toISOString()
+      wallpaperState[target].mode = 'online'
+      wallpaperState[target].cachedFileName = cachedFileName
+      wallpaperState[target].lastUpdatedAt = nowIso
+      wallpaperState[target].attribution = `Mock ${wallpaperState[target].onlineProvider} photo`
+      wallpaperState[target].sourceUrl = 'https://example.com/mock-wallpaper.jpg'
+      wallpaperState[target].lastError = null
+      if (target === 'lockscreen') {
+        wallpaperState.lockscreen.sameAsHomescreen = false
+      }
+      syncWallpaperResolvedUrls()
+      return { ok: true as const, data: structuredClone(wallpaperState) }
+    }),
+    onWallpaperStateChanged: vi.fn(() => () => undefined),
     reload: vi.fn(async () => ({ ok: true as const, data: undefined })),
     forceReload: vi.fn(async () => ({ ok: true as const, data: undefined })),
     relaunch: vi.fn(async () => ({ ok: true as const, data: undefined })),

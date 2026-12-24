@@ -34,7 +34,7 @@ export function ServiceCard({ service, health, onOpen, onTogglePin }: ServiceCar
           onOpen(service.id)
         }
       }}
-      className="group relative flex min-h-[116px] cursor-pointer flex-col justify-between gap-3 rounded-2xl border p-4 text-left transition-colors hover:border-[var(--accent)] hover:bg-[var(--bg-elevated)] focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:outline-none"
+      className="wallpaper-glass group relative flex min-h-[116px] cursor-pointer flex-col justify-between gap-3 rounded-2xl border p-4 text-left transition-colors hover:border-[var(--accent)] hover:bg-[var(--bg-elevated)] focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:outline-none"
       style={{
         backgroundColor: 'var(--bg-surface)',
         borderColor: 'var(--border-subtle)'

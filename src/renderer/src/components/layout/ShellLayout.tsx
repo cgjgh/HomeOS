@@ -10,8 +10,11 @@ import { useViewStore } from '@/stores/useViewStore'
 import { useSystemStore } from '@/stores/useSystemStore'
 import { setLastShellTarget, useKeyboardStore } from '@/stores/useKeyboardStore'
 import { useLockStore } from '@/stores/useLockStore'
+import { useWallpaperStore } from '@/stores/useWallpaperStore'
+import { getEffectiveWallpaperSlot, isWallpaperSlotActive } from '@shared/wallpaperSchemas'
 import { TopBar } from './TopBar'
 import { Sidebar } from './Sidebar'
+import { WallpaperLayer } from './WallpaperLayer'
 import { DashboardView } from '@/components/dashboard/DashboardView'
 import { ServiceStage } from '@/components/dashboard/ServiceStage'
 import { AppSettingsDialog } from '@/components/settings/AppSettingsDialog'
@@ -20,6 +23,7 @@ import { KeyboardSettingsDialog } from '@/components/settings/KeyboardSettingsDi
 import { NetworkSettingsDialog } from '@/components/settings/NetworkSettingsDialog'
 import { PowerControlsDialog } from '@/components/settings/PowerControlsDialog'
 import { HardwareControlsDialog } from '@/components/settings/HardwareControlsDialog'
+import { WallpaperDialog } from '@/components/settings/WallpaperDialog'
 import { VirtualKeyboard } from '@/components/keyboard/VirtualKeyboard'
 import { LockScreenOverlay } from '@/components/lock/LockScreenOverlay'
 import { AdminGateDialog } from '@/components/lock/AdminGateDialog'
@@ -53,6 +57,14 @@ export function ShellLayout(): React.JSX.Element {
   const fetchStats = useSystemStore((s) => s.fetchStats)
 
   const isLocked = useLockStore((s) => s.isLocked)
+  const homescreenWallpaper = useWallpaperStore((s) => s.homescreen)
+  const lockscreenWallpaper = useWallpaperStore((s) => s.lockscreen)
+
+  const homescreenSlot = getEffectiveWallpaperSlot(
+    { homescreen: homescreenWallpaper, lockscreen: lockscreenWallpaper },
+    'homescreen'
+  )
+  const showHomescreenWallpaper = !activeServiceId && isWallpaperSlotActive(homescreenSlot)
 
   const activeViewState = activeServiceId ? viewStates[activeServiceId] : undefined
   const activeService = activeServiceId ? findServiceById(servicesConfig, activeServiceId)?.service : null
@@ -156,10 +168,12 @@ export function ShellLayout(): React.JSX.Element {
     <div
       data-testid="homeos-shell"
       data-theme={effectiveTheme}
+      data-has-wallpaper={showHomescreenWallpaper ? 'true' : 'false'}
       data-reduced-motion={settings.reducedMotion ? 'true' : 'false'}
       className={cn(
-        'flex h-screen w-screen flex-col overflow-hidden',
+        'relative flex h-screen w-screen flex-col overflow-hidden',
         effectiveTheme === 'dark' ? 'theme-dark' : 'theme-light',
+        showHomescreenWallpaper && 'has-wallpaper',
         settings.reducedMotion && 'reduced-motion'
       )}
       style={{
@@ -167,63 +181,74 @@ export function ShellLayout(): React.JSX.Element {
         color: 'var(--text-primary)'
       }}
     >
-      {isZenActive ? (
-        <div
-          data-testid="zen-mode-bar"
-          className="flex h-8 shrink-0 items-center justify-between border-b px-3 text-xs"
-          style={{
-            backgroundColor: 'var(--bg-surface)',
-            borderColor: 'var(--border-subtle)'
-          }}
-        >
-          <span className="truncate font-medium" style={{ color: 'var(--text-secondary)' }}>
-            {activeService?.name ?? 'Service'}
-          </span>
-          <button
-            type="button"
-            aria-label="Exit focus mode"
-            onClick={() => setZenMode(false)}
-            className="flex h-6 cursor-pointer items-center gap-1.5 rounded-md border px-2.5 text-[11px] font-medium hover:bg-[var(--bg-hover)]"
-            style={{ borderColor: 'var(--border-subtle)' }}
-          >
-            <Icon icon="lucide:minimize-2" className="h-3 w-3" />
-            Exit Focus Mode
-          </button>
-        </div>
-      ) : (
-        <>
-          <TopBar />
-          <UpdateBanner />
-        </>
+      {showHomescreenWallpaper && (
+        <WallpaperLayer
+          slot={homescreenSlot}
+          effectiveTheme={effectiveTheme}
+          testId="homescreen-wallpaper"
+          showAttribution
+        />
       )}
 
-      {bannerError && (
-        <div
-          role="alert"
-          className="flex items-center justify-between gap-3 border-b border-red-500/40 bg-red-500/15 px-4 py-2 text-xs text-red-300"
-        >
-          <span>{bannerError}</span>
-          <button
-            type="button"
-            onClick={handleDismissError}
-            aria-label="Dismiss error"
-            className="flex h-6 w-6 cursor-pointer items-center justify-center rounded hover:bg-red-500/20"
+      <div className="relative z-10 flex min-h-0 flex-1 flex-col overflow-hidden">
+        {isZenActive ? (
+          <div
+            data-testid="zen-mode-bar"
+            className="flex h-8 shrink-0 items-center justify-between border-b px-3 text-xs"
+            style={{
+              backgroundColor: 'var(--bg-surface)',
+              borderColor: 'var(--border-subtle)'
+            }}
           >
-            <Icon icon="lucide:x" className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      )}
+            <span className="truncate font-medium" style={{ color: 'var(--text-secondary)' }}>
+              {activeService?.name ?? 'Service'}
+            </span>
+            <button
+              type="button"
+              aria-label="Exit focus mode"
+              onClick={() => setZenMode(false)}
+              className="flex h-6 cursor-pointer items-center gap-1.5 rounded-md border px-2.5 text-[11px] font-medium hover:bg-[var(--bg-hover)]"
+              style={{ borderColor: 'var(--border-subtle)' }}
+            >
+              <Icon icon="lucide:minimize-2" className="h-3 w-3" />
+              Exit Focus Mode
+            </button>
+          </div>
+        ) : (
+          <>
+            <TopBar />
+            <UpdateBanner />
+          </>
+        )}
 
-      <div className="flex min-h-0 flex-1 overflow-hidden">
-        {!isZenActive && <Sidebar />}
-        <main className="relative min-w-0 flex-1 overflow-hidden">
-          {activeServiceId ? <ServiceStage /> : <DashboardView />}
-        </main>
+        {bannerError && (
+          <div
+            role="alert"
+            className="flex items-center justify-between gap-3 border-b border-red-500/40 bg-red-500/15 px-4 py-2 text-xs text-red-300"
+          >
+            <span>{bannerError}</span>
+            <button
+              type="button"
+              onClick={handleDismissError}
+              aria-label="Dismiss error"
+              className="flex h-6 w-6 cursor-pointer items-center justify-center rounded hover:bg-red-500/20"
+            >
+              <Icon icon="lucide:x" className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
+        <div className="flex min-h-0 flex-1 overflow-hidden">
+          {!isZenActive && <Sidebar />}
+          <main className="relative min-w-0 flex-1 overflow-hidden">
+            {activeServiceId ? <ServiceStage /> : <DashboardView />}
+          </main>
+        </div>
+
+        {activeDialog === null && pendingProtectedDialog === null && !isLocked && (
+          <VirtualKeyboard getShellTarget={() => lastShellInputRef.current} />
+        )}
       </div>
-
-      {activeDialog === null && pendingProtectedDialog === null && !isLocked && (
-        <VirtualKeyboard getShellTarget={() => lastShellInputRef.current} />
-      )}
 
       <AppSettingsDialog />
       <ServiceManagerDialog />
@@ -231,6 +256,7 @@ export function ShellLayout(): React.JSX.Element {
       <NetworkSettingsDialog />
       <PowerControlsDialog />
       <HardwareControlsDialog />
+      <WallpaperDialog />
       <AdminGateDialog />
 
       {isLocked && <LockScreenOverlay />}

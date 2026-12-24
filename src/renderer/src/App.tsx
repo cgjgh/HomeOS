@@ -6,6 +6,7 @@ import { useViewStore } from '@/stores/useViewStore'
 import { useKeyboardStore } from '@/stores/useKeyboardStore'
 import { useLockStore } from '@/stores/useLockStore'
 import { useUpdaterStore } from '@/stores/useUpdaterStore'
+import { useWallpaperStore } from '@/stores/useWallpaperStore'
 import { ShellLayout } from '@/components/layout/ShellLayout'
 
 export function App(): React.JSX.Element {
@@ -26,6 +27,8 @@ export function App(): React.JSX.Element {
   const applyLockStateEvent = useLockStore((s) => s.applyStateEvent)
   const loadUpdaterState = useUpdaterStore((s) => s.loadState)
   const applyUpdaterStateEvent = useUpdaterStore((s) => s.applyStateEvent)
+  const loadWallpaperState = useWallpaperStore((s) => s.loadState)
+  const applyWallpaperStateEvent = useWallpaperStore((s) => s.applyStateEvent)
 
   useEffect(() => {
     void initialize()
@@ -34,6 +37,7 @@ export function App(): React.JSX.Element {
     void refreshPoolStatus()
     void loadLockState()
     void loadUpdaterState()
+    void loadWallpaperState()
 
     const unsubFullscreen = window.homeos?.onFullscreenChanged((isFullscreen) => {
       setFullscreen(isFullscreen)
@@ -64,6 +68,9 @@ export function App(): React.JSX.Element {
     const unsubUpdaterState = window.homeos?.onUpdaterStateChanged((state) => {
       applyUpdaterStateEvent(state)
     })
+    const unsubWallpaperState = window.homeos?.onWallpaperStateChanged((state) => {
+      applyWallpaperStateEvent(state)
+    })
 
     return () => {
       unsubFullscreen?.()
@@ -73,6 +80,7 @@ export function App(): React.JSX.Element {
       unsubViewBlur?.()
       unsubLockState?.()
       unsubUpdaterState?.()
+      unsubWallpaperState?.()
     }
   }, [
     initialize,
@@ -81,11 +89,13 @@ export function App(): React.JSX.Element {
     refreshPoolStatus,
     loadLockState,
     loadUpdaterState,
+    loadWallpaperState,
     setFullscreen,
     setMaximized,
     applyViewStateEvent,
     applyLockStateEvent,
-    applyUpdaterStateEvent
+    applyUpdaterStateEvent,
+    applyWallpaperStateEvent
   ])
 
   useEffect(() => {

@@ -34,6 +34,7 @@ export function AppSettingsDialog(): React.JSX.Element {
   const settings = useAppStore((s) => s.settings)
   const requiresRestart = useAppStore((s) => s.requiresRestart)
   const restartReasons = useAppStore((s) => s.restartReasons)
+  const openDialog = useAppStore((s) => s.openDialog)
   const closeDialog = useAppStore((s) => s.closeDialog)
   const updateSettings = useAppStore((s) => s.updateSettings)
   const resetSettings = useAppStore((s) => s.resetSettings)
@@ -366,6 +367,33 @@ export function AppSettingsDialog(): React.JSX.Element {
                     </button>
                   )
                 })}
+              </div>
+
+              <div
+                className="flex items-center justify-between gap-4 rounded-xl border px-4 py-3"
+                style={{
+                  backgroundColor: 'var(--bg-elevated)',
+                  borderColor: 'var(--border-subtle)'
+                }}
+              >
+                <div>
+                  <div className="text-sm font-medium">Wallpaper & Backgrounds</div>
+                  <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                    Set custom, preset, or auto-updating online images for homescreen and lockscreen.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => openDialog('wallpaper-settings')}
+                  className="touch-target flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold hover:bg-[var(--bg-hover)]"
+                  style={{
+                    borderColor: 'var(--border-subtle)',
+                    backgroundColor: 'var(--bg-surface)'
+                  }}
+                >
+                  <Icon icon="lucide:image" className="h-3.5 w-3.5" style={{ color: 'var(--accent)' }} />
+                  Customize Wallpaper
+                </button>
               </div>
             </section>
 

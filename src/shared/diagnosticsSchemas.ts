@@ -1,13 +1,15 @@
 import { z } from 'zod'
 import { AppSettingsSchema, type AppInfo } from './schemas'
 import { TrustedHostEntrySchema } from './viewsSchemas'
+import { WallpaperConfigSchema } from './wallpaperSchemas'
 
 export const ConfigBundleSchema = z.object({
   version: z.literal(1),
   exportedAt: z.string().min(1),
   appSettings: AppSettingsSchema,
   servicesYaml: z.string().min(1),
-  trustedHosts: z.array(TrustedHostEntrySchema).default([])
+  trustedHosts: z.array(TrustedHostEntrySchema).default([]),
+  wallpaperConfig: WallpaperConfigSchema.optional()
 })
 export type ConfigBundle = z.infer<typeof ConfigBundleSchema>
 

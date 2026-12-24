@@ -22,7 +22,7 @@ export function Sidebar(): React.JSX.Element {
       data-testid="sidebar"
       data-collapsed={collapsed ? 'true' : 'false'}
       className={cn(
-        'flex shrink-0 flex-col justify-between border-r p-2.5 transition-[width] duration-200',
+        'wallpaper-glass flex shrink-0 flex-col justify-between border-r p-2.5 transition-[width] duration-200',
         collapsed ? 'w-[72px]' : 'w-60'
       )}
       style={{

@@ -84,6 +84,18 @@ import {
   type ConfigBundleImportResult,
   type DiagnosticsReport
 } from '@shared/diagnosticsSchemas'
+import {
+  DeleteWallpaperImageInputSchema,
+  ImportWallpaperImageInputSchema,
+  RefreshOnlineWallpaperInputSchema,
+  UpdateWallpaperSlotInputSchema,
+  type DeleteWallpaperImageInput,
+  type ImportWallpaperImageInput,
+  type ImportWallpaperImageResult,
+  type RefreshOnlineWallpaperInput,
+  type UpdateWallpaperSlotInput,
+  type WallpaperPublicState
+} from '@shared/wallpaperSchemas'
 import { createConfigBundle, parseConfigBundle } from '../config/configBundle'
 import type { ConfigStore } from '../config/configStore'
 import type { AppLogger } from '../logging/logger'
@@ -94,6 +106,7 @@ import { serializeServicesYaml, validateServicesYaml } from '../services/service
 import type { SystemAdapter } from '../system/types'
 import type { UpdaterController } from '../updater/updaterController'
 import type { ViewManager } from '../views/viewManager'
+import type { WallpaperManager } from '../wallpaper/wallpaperManager'
 import type { WindowEffectsController } from '../window/windowEffects'
 import { computeRestartRequirements, IpcAppError, registerIpcHandler } from './ipcRouter'
 
@@ -106,6 +119,7 @@ export interface RegisterHandlersDeps {
   lockScreenController: LockScreenController
   systemAdapter: SystemAdapter
   updaterController: UpdaterController
+  wallpaperManager: WallpaperManager
   viewManager: ViewManager
   effects: WindowEffectsController
   logger: AppLogger
@@ -127,6 +141,7 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
     lockScreenController,
     systemAdapter,
     updaterController,
+    wallpaperManager,
     viewManager,
     effects,
     logger,
@@ -574,7 +589,8 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
       const bundle = createConfigBundle({
         appSettings: getCurrentSettings(),
         servicesYaml: serializeServicesYaml(loadedServices.data),
-        trustedHosts: tlsTrustStore.list()
+        trustedHosts: tlsTrustStore.list(),
+        wallpaperConfig: wallpaperManager.getConfig()
       })
       fs.writeFileSync(targetPath, JSON.stringify(bundle, null, 2), 'utf8')
       logger.info(`Exported configuration backup to "${targetPath}"`)
@@ -627,6 +643,9 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
 
       const savedServices = servicesStore.save(parsedBundle.servicesConfig, { backup })
       const savedHosts = tlsTrustStore.replaceAll(parsedBundle.trustedHosts, { backup })
+      if (parsedBundle.wallpaperConfig) {
+        wallpaperManager.replaceConfig(parsedBundle.wallpaperConfig)
+      }
       const stats = computeServicesStats(savedServices)
 
       logger.info(
@@ -697,13 +716,77 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
     () => updaterController.downloadUpdate()
   )
 
-  registerIpcHandler<void, void>(
+  registerIpcHandler<void, void>(ipcMain, IPC_CHANNELS.UPDATER_INSTALL, null, () => {
+    updaterController.installUpdate()
+  })
+
+  // --- Wallpapers ---
+  registerIpcHandler<void, WallpaperPublicState>(
     ipcMain,
-    IPC_CHANNELS.UPDATER_INSTALL,
+    IPC_CHANNELS.WALLPAPER_GET_STATE,
     null,
-    () => {
-      updaterController.installUpdate()
+    () => wallpaperManager.getPublicState()
+  )
+
+  registerIpcHandler<UpdateWallpaperSlotInput, WallpaperPublicState>(
+    ipcMain,
+    IPC_CHANNELS.WALLPAPER_UPDATE_SLOT,
+    UpdateWallpaperSlotInputSchema,
+    (input) => wallpaperManager.updateSlot(input)
+  )
+
+  registerIpcHandler<ImportWallpaperImageInput, ImportWallpaperImageResult>(
+    ipcMain,
+    IPC_CHANNELS.WALLPAPER_IMPORT_IMAGE,
+    ImportWallpaperImageInputSchema,
+    async (input) => {
+      let targetPath = isTestMode ? input?.filePath : undefined
+      if (!targetPath) {
+        const win = getMainWindow()
+        const dialogOptions = {
+          title: 'Choose Wallpaper Image',
+          properties: ['openFile' as const],
+          filters: [
+            { name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'avif'] }
+          ]
+        }
+        const picked = win
+          ? await dialog.showOpenDialog(win, dialogOptions)
+          : await dialog.showOpenDialog(dialogOptions)
+        if (picked.canceled || picked.filePaths.length === 0) {
+          return { canceled: true, state: wallpaperManager.getPublicState() }
+        }
+        targetPath = picked.filePaths[0]
+      }
+
+      try {
+        const imported = wallpaperManager.importLocalImage(targetPath, input?.target)
+        return {
+          canceled: false,
+          entry: imported.entry,
+          state: imported.state
+        }
+      } catch (err) {
+        throw new IpcAppError(
+          'VALIDATION_ERROR',
+          err instanceof Error ? err.message : 'Failed to import wallpaper image.'
+        )
+      }
     }
+  )
+
+  registerIpcHandler<DeleteWallpaperImageInput, WallpaperPublicState>(
+    ipcMain,
+    IPC_CHANNELS.WALLPAPER_DELETE_IMAGE,
+    DeleteWallpaperImageInputSchema,
+    (input) => wallpaperManager.deleteLocalImage(input.id)
+  )
+
+  registerIpcHandler<RefreshOnlineWallpaperInput, WallpaperPublicState>(
+    ipcMain,
+    IPC_CHANNELS.WALLPAPER_REFRESH_ONLINE,
+    RefreshOnlineWallpaperInputSchema,
+    (input) => wallpaperManager.refreshOnline(input.target)
   )
 
   // --- App Lifecycle ---

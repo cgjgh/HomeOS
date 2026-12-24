@@ -46,6 +46,12 @@ import type {
   ConfigBundleImportResult,
   DiagnosticsReport
 } from './diagnosticsSchemas'
+import type {
+  ImportWallpaperImageResult,
+  UpdateWallpaperSlotInput,
+  WallpaperPublicState,
+  WallpaperTarget
+} from './wallpaperSchemas'
 
 export interface HomeOsApi {
   getAppInfo: () => Promise<IpcResult<AppInfo>>
@@ -102,6 +108,15 @@ export interface HomeOsApi {
   downloadUpdate: () => Promise<IpcResult<UpdaterState>>
   installUpdate: () => Promise<IpcResult<void>>
   onUpdaterStateChanged: (callback: (state: UpdaterState) => void) => () => void
+  getWallpaperState: () => Promise<IpcResult<WallpaperPublicState>>
+  updateWallpaperSlot: (input: UpdateWallpaperSlotInput) => Promise<IpcResult<WallpaperPublicState>>
+  importWallpaperImage: (
+    target?: WallpaperTarget,
+    filePath?: string
+  ) => Promise<IpcResult<ImportWallpaperImageResult>>
+  deleteWallpaperImage: (id: string) => Promise<IpcResult<WallpaperPublicState>>
+  refreshOnlineWallpaper: (target: WallpaperTarget) => Promise<IpcResult<WallpaperPublicState>>
+  onWallpaperStateChanged: (callback: (state: WallpaperPublicState) => void) => () => void
   reload: () => Promise<IpcResult<void>>
   forceReload: () => Promise<IpcResult<void>>
   relaunch: () => Promise<IpcResult<void>>

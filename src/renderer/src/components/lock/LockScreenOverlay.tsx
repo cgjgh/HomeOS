@@ -3,6 +3,9 @@ import { Icon } from '@iconify/react'
 import { useClock } from '@/hooks/useClock'
 import { useLockStore } from '@/stores/useLockStore'
 import { useKeyboardStore } from '@/stores/useKeyboardStore'
+import { useWallpaperStore } from '@/stores/useWallpaperStore'
+import { getEffectiveWallpaperSlot, isWallpaperSlotActive } from '@shared/wallpaperSchemas'
+import { WallpaperLayer } from '@/components/layout/WallpaperLayer'
 import { VirtualKeyboard } from '@/components/keyboard/VirtualKeyboard'
 import { PinPad } from './PinPad'
 
@@ -14,6 +17,14 @@ export function LockScreenOverlay(): React.JSX.Element {
   const pinPadMode = useLockStore((s) => s.pinPadMode)
   const toggleKeyboard = useKeyboardStore((s) => s.toggleManual)
   const kbVisible = useKeyboardStore((s) => s.visible)
+  const homescreenWallpaper = useWallpaperStore((s) => s.homescreen)
+  const lockscreenWallpaper = useWallpaperStore((s) => s.lockscreen)
+
+  const effectiveLockSlot = getEffectiveWallpaperSlot(
+    { homescreen: homescreenWallpaper, lockscreen: lockscreenWallpaper },
+    'lockscreen'
+  )
+  const hasLockWallpaper = isWallpaperSlotActive(effectiveLockSlot)
 
   const inputRef = useRef<HTMLInputElement | null>(null)
   const [password, setPassword] = useState('')
@@ -70,22 +81,32 @@ export function LockScreenOverlay(): React.JSX.Element {
   return (
     <div
       data-testid="lock-screen-overlay"
+      data-has-wallpaper={hasLockWallpaper ? 'true' : 'false'}
       role="dialog"
       aria-modal="true"
       aria-label="HomeOS Locked"
-      className="fixed inset-0 z-[60] flex flex-col items-center justify-center p-6 backdrop-blur-xl"
+      className="fixed inset-0 z-[60] flex flex-col items-center justify-center overflow-hidden p-6"
       style={{
-        backgroundColor: 'rgba(9, 9, 11, 0.92)',
-        color: 'var(--text-primary)'
+        backgroundColor: hasLockWallpaper ? '#09090b' : 'rgba(9, 9, 11, 0.92)',
+        color: 'var(--text-primary)',
+        ...(!hasLockWallpaper ? { backdropFilter: 'blur(24px)' } : {})
       }}
     >
+      {hasLockWallpaper && (
+        <WallpaperLayer
+          slot={effectiveLockSlot}
+          effectiveTheme="dark"
+          testId="lockscreen-wallpaper"
+          showAttribution
+        />
+      )}
       <div
-        className={`flex w-full max-w-md flex-col items-center gap-5 rounded-3xl border p-8 shadow-2xl ${
-          kbVisible && !usePinPad ? 'mb-[260px]' : ''
-        }`}
+        className={`relative z-10 flex w-full max-w-md flex-col items-center gap-5 rounded-3xl border p-8 shadow-2xl ${
+          hasLockWallpaper ? 'backdrop-blur-xl' : ''
+        } ${kbVisible && !usePinPad ? 'mb-[260px]' : ''}`}
         style={{
-          backgroundColor: 'var(--bg-surface)',
-          borderColor: 'var(--border-subtle)'
+          backgroundColor: hasLockWallpaper ? 'rgba(17, 17, 21, 0.72)' : 'var(--bg-surface)',
+          borderColor: hasLockWallpaper ? 'rgba(255, 255, 255, 0.14)' : 'var(--border-subtle)'
         }}
       >
         <div className="flex flex-col items-center text-center">

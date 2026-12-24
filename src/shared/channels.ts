@@ -65,7 +65,13 @@ export const IPC_CHANNELS = {
   UPDATER_CHECK: 'updater:check',
   UPDATER_DOWNLOAD: 'updater:download',
   UPDATER_INSTALL: 'updater:install',
-  UPDATER_STATE_CHANGED: 'updater:state-changed'
+  UPDATER_STATE_CHANGED: 'updater:state-changed',
+  WALLPAPER_GET_STATE: 'wallpaper:get-state',
+  WALLPAPER_UPDATE_SLOT: 'wallpaper:update-slot',
+  WALLPAPER_IMPORT_IMAGE: 'wallpaper:import-image',
+  WALLPAPER_DELETE_IMAGE: 'wallpaper:delete-image',
+  WALLPAPER_REFRESH_ONLINE: 'wallpaper:refresh-online',
+  WALLPAPER_STATE_CHANGED: 'wallpaper:state-changed'
 } as const
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS]

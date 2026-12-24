@@ -95,7 +95,7 @@ export function SystemStatsStrip(): React.JSX.Element {
       <StatTile icon="lucide:memory-stick" label="RAM" value={ramValue} detail={ramDetail} />
       <StatTile icon="lucide:hard-drive" label="Disk" value={diskValue} detail={diskDetail} />
       <div
-        className="flex flex-col justify-between rounded-2xl border px-3.5 py-2.5"
+        className="wallpaper-glass flex flex-col justify-between rounded-2xl border px-3.5 py-2.5"
         style={{
           backgroundColor: 'var(--bg-surface)',
           borderColor: 'var(--border-subtle)'
@@ -124,7 +124,7 @@ export function SystemStatsStrip(): React.JSX.Element {
         </div>
       </div>
       <div
-        className="col-span-2 flex items-center justify-between gap-2 rounded-2xl border px-3.5 py-2.5 sm:col-span-1"
+        className="wallpaper-glass col-span-2 flex items-center justify-between gap-2 rounded-2xl border px-3.5 py-2.5 sm:col-span-1"
         style={{
           backgroundColor: 'var(--bg-surface)',
           borderColor: 'var(--border-subtle)'
@@ -165,7 +165,7 @@ interface StatTileProps {
 function StatTile({ icon, label, value, detail }: StatTileProps): React.JSX.Element {
   return (
     <div
-      className="flex flex-col justify-between rounded-2xl border px-3.5 py-2.5"
+      className="wallpaper-glass flex flex-col justify-between rounded-2xl border px-3.5 py-2.5"
       style={{
         backgroundColor: 'var(--bg-surface)',
         borderColor: 'var(--border-subtle)'

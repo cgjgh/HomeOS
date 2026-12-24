@@ -52,7 +52,7 @@ export function TopBar(): React.JSX.Element {
 
   return (
     <header
-      className="app-drag flex h-16 shrink-0 items-center justify-between gap-3 border-b px-3"
+      className="wallpaper-glass app-drag flex h-16 shrink-0 items-center justify-between gap-3 border-b px-3"
       style={{
         backgroundColor: 'var(--bg-surface)',
         borderColor: 'var(--border-subtle)'

@@ -18,6 +18,11 @@ import type {
   PowerAction
 } from '@shared/systemSchemas'
 import type { UpdaterState } from '@shared/updaterSchemas'
+import type {
+  UpdateWallpaperSlotInput,
+  WallpaperPublicState,
+  WallpaperTarget
+} from '@shared/wallpaperSchemas'
 
 const homeOsApi: HomeOsApi = {
   getAppInfo: () => ipcRenderer.invoke(IPC_CHANNELS.APP_GET_INFO),
@@ -127,6 +132,27 @@ const homeOsApi: HomeOsApi = {
     ipcRenderer.on(IPC_CHANNELS.UPDATER_STATE_CHANGED, listener)
     return () => {
       ipcRenderer.removeListener(IPC_CHANNELS.UPDATER_STATE_CHANGED, listener)
+    }
+  },
+  getWallpaperState: () => ipcRenderer.invoke(IPC_CHANNELS.WALLPAPER_GET_STATE),
+  updateWallpaperSlot: (input: UpdateWallpaperSlotInput) =>
+    ipcRenderer.invoke(IPC_CHANNELS.WALLPAPER_UPDATE_SLOT, input),
+  importWallpaperImage: (target?: WallpaperTarget, filePath?: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.WALLPAPER_IMPORT_IMAGE, {
+      ...(target ? { target } : {}),
+      ...(filePath ? { filePath } : {})
+    }),
+  deleteWallpaperImage: (id: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.WALLPAPER_DELETE_IMAGE, { id }),
+  refreshOnlineWallpaper: (target: WallpaperTarget) =>
+    ipcRenderer.invoke(IPC_CHANNELS.WALLPAPER_REFRESH_ONLINE, { target }),
+  onWallpaperStateChanged: (callback: (state: WallpaperPublicState) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, payload: WallpaperPublicState): void => {
+      callback(payload)
+    }
+    ipcRenderer.on(IPC_CHANNELS.WALLPAPER_STATE_CHANGED, listener)
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.WALLPAPER_STATE_CHANGED, listener)
     }
   },
   reload: () => ipcRenderer.invoke(IPC_CHANNELS.APP_RELOAD),

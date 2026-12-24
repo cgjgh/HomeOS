@@ -1,8 +1,9 @@
 import { join } from 'node:path'
-import { app, BrowserWindow, ipcMain, powerMonitor } from 'electron'
+import { app, BrowserWindow, ipcMain, powerMonitor, protocol } from 'electron'
 import { IPC_CHANNELS } from '@shared/channels'
 import { VIEW_INPUT_CHANNELS } from '@shared/viewInputChannels'
 import { AppSettingsSchema, DEFAULT_APP_SETTINGS, type AppSettings } from '@shared/schemas'
+import { WALLPAPER_MEDIA_SCHEME } from '@shared/wallpaperSchemas'
 import { ConfigStore } from './config/configStore'
 import { registerIpcHandlers } from './ipc/registerHandlers'
 import { createAppLogger } from './logging/logger'
@@ -12,8 +13,21 @@ import { createServicesStore } from './services/servicesStore'
 import { createSystemAdapter } from './system/createSystemAdapter'
 import { createElectronUpdaterBackend, UpdaterController } from './updater/updaterController'
 import { createElectronViewFactory, ViewManager } from './views/viewManager'
+import { createWallpaperManager } from './wallpaper/wallpaperManager'
+import { registerWallpaperProtocol } from './wallpaper/wallpaperProtocol'
 import { createMainWindow } from './window/createMainWindow'
 import { WindowEffectsController } from './window/windowEffects'
+
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: WALLPAPER_MEDIA_SCHEME,
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: true
+    }
+  }
+])
 
 // Support isolated userData directory for automated tests and portable runs
 const customUserDataDir = process.env.HOMEOS_USER_DATA_DIR
@@ -86,6 +100,20 @@ const lockScreenController = createLockScreenController(app.getPath('userData'),
 })
 lockScreenController.load()
 
+const wallpaperManager = createWallpaperManager(app.getPath('userData'), {
+  shouldBackup: () => currentSettings.backupOnSave,
+  isTestMode,
+  onStateChanged: (state) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send(IPC_CHANNELS.WALLPAPER_STATE_CHANGED, state)
+    }
+  },
+  onLog: (level, message) => {
+    logger[level](message)
+  }
+})
+wallpaperManager.load()
+
 const viewManager = new ViewManager({
   maxWarmViews: bootSettings.maxWarmViews,
   tlsTrustStore,
@@ -130,6 +158,7 @@ if (!gotSingleInstanceLock) {
 
   app.whenReady().then(() => {
     logger.info(`HomeOS v${app.getVersion()} starting (${process.platform}/${process.arch})`)
+    registerWallpaperProtocol(wallpaperManager.getWallpapersDir())
     // Forward focus/blur events strictly from the currently active managed WebContentsView
     ipcMain.on(VIEW_INPUT_CHANNELS.FOCUS, (event, payload: { inputType?: unknown } | undefined) => {
       const serviceId = viewManager.getServiceIdForWebContents(event.sender.id)
@@ -163,6 +192,7 @@ if (!gotSingleInstanceLock) {
       lockScreenController,
       systemAdapter,
       updaterController,
+      wallpaperManager,
       viewManager,
       effects,
       logger,
@@ -194,6 +224,7 @@ if (!gotSingleInstanceLock) {
       viewManager.destroyAll()
       lockScreenController.dispose()
       updaterController.dispose()
+      wallpaperManager.dispose()
       mainWindow = null
     })
 
