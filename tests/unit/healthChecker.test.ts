@@ -124,7 +124,10 @@ describe('healthChecker', () => {
               description: '',
               pinned: false,
               zoomFactor: 1,
-              refreshIntervalSec: 0
+              refreshIntervalSec: 0,
+              restrictToOrigin: false,
+              healthCheck: true,
+              healthUrl: ''
             },
             {
               id: 'svc-down',
@@ -134,7 +137,36 @@ describe('healthChecker', () => {
               description: '',
               pinned: false,
               zoomFactor: 1,
-              refreshIntervalSec: 0
+              refreshIntervalSec: 0,
+              restrictToOrigin: false,
+              healthCheck: true,
+              healthUrl: ''
+            },
+            {
+              id: 'svc-custom-health',
+              name: 'Custom Health',
+              url: `http://127.0.0.1:${deadPort}/`,
+              icon: 'mdi:heart',
+              description: '',
+              pinned: false,
+              zoomFactor: 1,
+              refreshIntervalSec: 0,
+              restrictToOrigin: false,
+              healthCheck: true,
+              healthUrl: `http://127.0.0.1:${port}/health`
+            },
+            {
+              id: 'svc-skip-health',
+              name: 'Skip Health',
+              url: `http://127.0.0.1:${deadPort}/`,
+              icon: 'mdi:minus-circle',
+              description: '',
+              pinned: false,
+              zoomFactor: 1,
+              refreshIntervalSec: 0,
+              restrictToOrigin: false,
+              healthCheck: false,
+              healthUrl: ''
             }
           ]
         }
@@ -143,6 +175,8 @@ describe('healthChecker', () => {
     const map = await checkServicesHealth(config, { timeoutMs: 500 })
     expect(map['svc-up'].status).toBe('online')
     expect(map['svc-down'].status).toBe('offline')
+    expect(map['svc-custom-health'].status).toBe('online')
+    expect(map['svc-skip-health']).toBeUndefined()
   })
 
   it('validates normal CA-signed HTTPS and enforces pinned fingerprints for self-signed hosts', async () => {

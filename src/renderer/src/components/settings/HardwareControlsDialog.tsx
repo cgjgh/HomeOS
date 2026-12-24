@@ -65,7 +65,10 @@ export function HardwareControlsDialog(): React.JSX.Element {
 
   const handleBrightness = async (percent: number): Promise<void> => {
     if (autoBrightness) {
-      await updateSettings({ autoBrightness: false })
+      const ok = await updateSettings({ autoBrightness: false })
+      if (!ok) {
+        useAppStore.getState().clearError()
+      }
     }
     setState((prev) => ({ ...prev, brightness: { ...prev.brightness, percent } }))
     applyResult(await window.homeos?.setBrightness(percent), 'Failed to set brightness.')

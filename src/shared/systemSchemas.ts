@@ -158,7 +158,12 @@ export const ConnectWifiInputSchema = z.object({
     .max(128, 'Password is too long')
     .refine(isSafeNetworkText, 'Password contains invalid control characters')
     .optional(),
-  isHidden: z.boolean().default(false)
+  isHidden: z.boolean().default(false),
+  security: z
+    .string()
+    .max(64, 'Security label is too long')
+    .refine(isSafeNetworkText, 'Security contains invalid control characters')
+    .optional()
 })
 export type ConnectWifiInput = z.infer<typeof ConnectWifiInputSchema>
 

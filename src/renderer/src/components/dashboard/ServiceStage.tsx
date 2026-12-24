@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Icon } from '@iconify/react'
 import { normalizeHostKey, type ViewBounds } from '@shared/viewsSchemas'
 import { findServiceById } from '@/lib/servicesFilter'
@@ -49,7 +49,16 @@ export function ServiceStage(): React.JSX.Element {
   const serviceId = match?.service.id ?? null
   const serviceUrl = match?.service.url ?? null
   const serviceZoom = match?.service.zoomFactor ?? 1
+  const restrictToOrigin = match?.service.restrictToOrigin ?? false
   const refreshIntervalSec = match?.service.refreshIntervalSec ?? 0
+  const blockedNavigationUrl = viewState?.blockedNavigationUrl ?? null
+  const [dismissedBlockedUrl, setDismissedBlockedUrl] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!blockedNavigationUrl) {
+      setDismissedBlockedUrl(null)
+    }
+  }, [blockedNavigationUrl])
 
   // Optional periodic auto-refresh for 24/7 dashboards (e.g. Grafana/PLC)
   useEffect(() => {
@@ -66,7 +75,13 @@ export function ServiceStage(): React.JSX.Element {
 
     mountedServiceIdRef.current = serviceId
     const initialBounds = measureBounds(viewportRef.current)
-    void showView({ serviceId, url: serviceUrl, bounds: initialBounds, zoomFactor: serviceZoom })
+    void showView({
+      serviceId,
+      url: serviceUrl,
+      bounds: initialBounds,
+      zoomFactor: serviceZoom,
+      restrictToOrigin
+    })
 
     const syncBounds = (): void => {
       const bounds = measureBounds(viewportRef.current)
@@ -87,7 +102,7 @@ export function ServiceStage(): React.JSX.Element {
       window.removeEventListener('resize', syncBounds)
       resizeObserver?.disconnect()
     }
-  }, [serviceId, serviceUrl, serviceZoom, showView, setViewBounds])
+  }, [serviceId, serviceUrl, serviceZoom, restrictToOrigin, showView, setViewBounds])
 
   // Hide views only when leaving ServiceStage completely
   useEffect(() => {
@@ -356,6 +371,27 @@ export function ServiceStage(): React.JSX.Element {
             className="cursor-pointer rounded-md border border-amber-500/40 px-2 py-0.5 text-[11px] font-medium hover:bg-amber-500/20"
           >
             Force Reload
+          </button>
+        </div>
+      )}
+
+      {blockedNavigationUrl && dismissedBlockedUrl !== blockedNavigationUrl && (
+        <div
+          role="alert"
+          data-testid="view-blocked-nav-banner"
+          className="flex shrink-0 items-center justify-between gap-2 border-b border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs text-amber-300"
+        >
+          <span className="min-w-0 truncate">
+            Blocked navigation outside allowed origin:{' '}
+            <span className="font-mono">{blockedNavigationUrl}</span>
+          </span>
+          <button
+            type="button"
+            aria-label="Dismiss blocked navigation notice"
+            onClick={() => setDismissedBlockedUrl(blockedNavigationUrl)}
+            className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded hover:bg-amber-500/20"
+          >
+            <Icon icon="lucide:x" className="h-3.5 w-3.5" />
           </button>
         </div>
       )}

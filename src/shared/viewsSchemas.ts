@@ -16,6 +16,14 @@ export function normalizeFingerprint(fingerprint: string): string {
   return fingerprint.trim().toLowerCase()
 }
 
+export function isSameOriginUrl(baseUrl: string, targetUrl: string): boolean {
+  try {
+    return new URL(baseUrl).origin === new URL(targetUrl).origin
+  } catch {
+    return false
+  }
+}
+
 export const ViewBoundsSchema = z.object({
   x: z.number().finite().transform((n) => Math.max(0, Math.round(n))),
   y: z.number().finite().transform((n) => Math.max(0, Math.round(n))),
@@ -34,7 +42,8 @@ export const ViewShowInputSchema = z.object({
     .trim()
     .refine(isAllowedServiceUrl, 'Must be a valid http:// or https:// URL'),
   bounds: ViewBoundsSchema,
-  zoomFactor: z.number().finite().min(0.5).max(2.0).optional()
+  zoomFactor: z.number().finite().min(0.5).max(2.0).optional(),
+  restrictToOrigin: z.boolean().optional()
 })
 export type ViewShowInput = z.infer<typeof ViewShowInputSchema>
 
@@ -93,6 +102,7 @@ export interface ViewState {
   crashed: boolean
   crashReason: string | null
   unresponsive: boolean
+  blockedNavigationUrl?: string | null
 }
 
 export interface ViewPoolStatus {

@@ -200,6 +200,7 @@ export function NetworkSettingsDialog(): React.JSX.Element {
 
   // Wi-Fi connect form.
   const [ssid, setSsid] = useState('')
+  const [selectedSecurity, setSelectedSecurity] = useState<string | undefined>(undefined)
   const [ssidError, setSsidError] = useState<string | null>(null)
   const [wifiPassword, setWifiPassword] = useState('')
   const [showWifiPassword, setShowWifiPassword] = useState(false)
@@ -237,6 +238,7 @@ export function NetworkSettingsDialog(): React.JSX.Element {
       autoScannedRef.current = false
       setShowWifiPassword(false)
       setWifiPassword('')
+      setSelectedSecurity(undefined)
       setForm(null)
       setBaseline(null)
       return
@@ -335,7 +337,8 @@ export function NetworkSettingsDialog(): React.JSX.Element {
       iface: wifiIface.name,
       ssid: target,
       password: wifiPassword || undefined,
-      isHidden
+      isHidden,
+      security: selectedSecurity
     })
     setConnecting(false)
     if (res.ok) {
@@ -515,6 +518,7 @@ export function NetworkSettingsDialog(): React.JSX.Element {
                   connected={wifiIface.connectedSsid === net.ssid}
                   onSelect={() => {
                     setSsid(net.ssid)
+                    setSelectedSecurity(net.security || undefined)
                     setSsidError(null)
                     setIsHidden(false)
                   }}
@@ -532,6 +536,7 @@ export function NetworkSettingsDialog(): React.JSX.Element {
                   value={ssid}
                   onChange={(e) => {
                     setSsid(e.target.value)
+                    setSelectedSecurity(undefined)
                     if (ssidError) setSsidError(null)
                   }}
                   placeholder="Network name"

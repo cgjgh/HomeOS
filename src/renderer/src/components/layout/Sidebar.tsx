@@ -6,12 +6,14 @@ import { useServicesStore } from '@/stores/useServicesStore'
 
 export function Sidebar(): React.JSX.Element {
   const collapsed = useAppStore((s) => s.settings.sidebarCollapsed)
+  const enableHealthChecks = useAppStore((s) => s.settings.enableHealthChecks)
   const appInfo = useAppStore((s) => s.appInfo)
   const activeDialog = useAppStore((s) => s.activeDialog)
   const dialogParent = useAppStore((s) => s.dialogParent)
   const requestProtectedDialog = useAppStore((s) => s.requestProtectedDialog)
 
   const config = useServicesStore((s) => s.config)
+  const healthMap = useServicesStore((s) => s.healthMap)
   const activeServiceId = useServicesStore((s) => s.activeServiceId)
   const selectService = useServicesStore((s) => s.selectService)
 
@@ -81,6 +83,17 @@ export function Sidebar(): React.JSX.Element {
           ) : (
             pinnedServices.map(({ service }) => {
               const active = activeServiceId === service.id
+              const health =
+                enableHealthChecks && service.healthCheck !== false
+                  ? healthMap[service.id]
+                  : undefined
+              const healthLabel = health
+                ? health.status === 'online'
+                  ? `Online${health.latencyMs !== undefined ? ` · ${health.latencyMs}ms` : ''}`
+                  : health.status === 'offline'
+                    ? 'Offline'
+                    : 'Unknown'
+                : ''
               return (
                 <button
                   key={service.id}
@@ -88,7 +101,7 @@ export function Sidebar(): React.JSX.Element {
                   onClick={() => selectService(service.id)}
                   aria-label={service.name}
                   aria-current={active ? 'page' : undefined}
-                  title={service.name}
+                  title={health ? `${service.name} (${healthLabel})` : service.name}
                   className={cn(
                     'touch-target flex shrink-0 cursor-pointer items-center gap-3 rounded-xl px-3 text-sm font-medium transition-colors',
                     collapsed && 'justify-center px-0',
@@ -103,8 +116,42 @@ export function Sidebar(): React.JSX.Element {
                       : undefined
                   }
                 >
-                  <Icon icon={service.icon} className="h-5 w-5 shrink-0" />
-                  {!collapsed && <span className="truncate">{service.name}</span>}
+                  <span className="relative flex shrink-0 items-center justify-center">
+                    <Icon icon={service.icon} className="h-5 w-5 shrink-0" />
+                    {collapsed && health && (
+                      <span
+                        data-testid="sidebar-health-dot"
+                        data-status={health.status}
+                        aria-hidden="true"
+                        title={healthLabel}
+                        className={cn(
+                          'absolute -right-0.5 -bottom-0.5 h-2 w-2 rounded-full ring-2 ring-[var(--bg-surface)]',
+                          health.status === 'online'
+                            ? 'bg-emerald-400'
+                            : health.status === 'offline'
+                              ? 'bg-red-400'
+                              : 'bg-zinc-500'
+                        )}
+                      />
+                    )}
+                  </span>
+                  {!collapsed && <span className="min-w-0 flex-1 truncate text-left">{service.name}</span>}
+                  {!collapsed && health && (
+                    <span
+                      data-testid="sidebar-health-dot"
+                      data-status={health.status}
+                      aria-hidden="true"
+                      title={healthLabel}
+                      className={cn(
+                        'ml-auto h-2 w-2 shrink-0 rounded-full',
+                        health.status === 'online'
+                          ? 'bg-emerald-400'
+                          : health.status === 'offline'
+                            ? 'bg-red-400'
+                            : 'bg-zinc-500'
+                      )}
+                    />
+                  )}
                 </button>
               )
             })

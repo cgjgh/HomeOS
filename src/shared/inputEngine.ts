@@ -12,6 +12,28 @@ export function findEditableTarget(node: EventTarget | null): HTMLElement | null
   return node.closest<HTMLElement>(TEXT_INPUT_SELECTOR)
 }
 
+export function getDeepActiveElement(root?: Document | ShadowRoot): Element | null {
+  if (typeof document === 'undefined' && !root) return null
+  let active: Element | null = (root ?? document).activeElement
+  while (active && active.shadowRoot && active.shadowRoot.activeElement) {
+    active = active.shadowRoot.activeElement
+  }
+  return active
+}
+
+export function findEditableTargetFromEvent(event: Event): HTMLElement | null {
+  if (typeof event.composedPath === 'function') {
+    const path = event.composedPath()
+    for (const node of path) {
+      if (typeof Element !== 'undefined' && node instanceof Element) {
+        const match = findEditableTarget(node)
+        if (match) return match
+      }
+    }
+  }
+  return findEditableTarget(event.target)
+}
+
 export function classifyInputType(el: HTMLElement): 'text' | 'numeric' {
   if (el.tagName === 'INPUT') {
     const input = el as HTMLInputElement

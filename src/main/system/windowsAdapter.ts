@@ -20,16 +20,32 @@ import {
 } from './statsCollector'
 import { defaultCommandRunner, type CommandRunner, type SystemAdapter } from './types'
 
+export type WindowsWlanAuth = 'open' | 'WPA2PSK' | 'WPA3SAE'
+
+export function resolveWindowsWlanAuth(password?: string, security?: string): WindowsWlanAuth {
+  if (!password) return 'open'
+  if (security && /wpa3|sae/i.test(security)) return 'WPA3SAE'
+  return 'WPA2PSK'
+}
+
 export function buildWindowsWlanProfileXml(input: {
   ssid: string
   password?: string
   isHidden?: boolean
+  security?: string
 }): string {
   const safeSsid = escapeXml(input.ssid)
   const safePassword = input.password ? escapeXml(input.password) : ''
-  const authBlock = safePassword
-    ? `<authEncryption>
-                <authentication>WPA2PSK</authentication>
+  const auth = resolveWindowsWlanAuth(safePassword || undefined, input.security)
+  const authBlock =
+    auth === 'open'
+      ? `<authEncryption>
+                <authentication>open</authentication>
+                <encryption>none</encryption>
+                <useOneX>false</useOneX>
+            </authEncryption>`
+      : `<authEncryption>
+                <authentication>${auth}</authentication>
                 <encryption>AES</encryption>
                 <useOneX>false</useOneX>
             </authEncryption>
@@ -38,11 +54,6 @@ export function buildWindowsWlanProfileXml(input: {
                 <protected>false</protected>
                 <keyMaterial>${safePassword}</keyMaterial>
             </sharedKey>`
-    : `<authEncryption>
-                <authentication>open</authentication>
-                <encryption>none</encryption>
-                <useOneX>false</useOneX>
-            </authEncryption>`
 
   return `<?xml version="1.0"?>
 <WLANProfile xmlns="http://www.microsoft.com/networking/WLAN/profile/v1">
@@ -61,6 +72,97 @@ export function buildWindowsWlanProfileXml(input: {
         </security>
     </MSM>
 </WLANProfile>`
+}
+
+export type WindowsAudioAction =
+  | { kind: 'get' }
+  | { kind: 'set-volume'; percent: number }
+  | { kind: 'set-muted'; muted: boolean }
+
+export function buildWindowsAudioScript(action: WindowsAudioAction): string {
+  let body: string
+  if (action.kind === 'set-volume') {
+    const clamped = Math.max(0, Math.min(100, Math.round(action.percent)))
+    body = `[HomeOsAudio]::SetVolume(${(clamped / 100).toFixed(2)}f)`
+  } else if (action.kind === 'set-muted') {
+    body = `[HomeOsAudio]::SetMuted(${action.muted ? '$true' : '$false'})`
+  } else {
+    body = '[HomeOsAudio]::GetState()'
+  }
+
+  return `$ProgressPreference = 'SilentlyContinue'
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+[ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumerator {}
+[Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IMMDeviceEnumerator {
+  int NotImpl1();
+  [PreserveSig] int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice ppEndpoint);
+}
+[Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IMMDevice {
+  [PreserveSig] int Activate(ref Guid iid, int dwClsCtx, IntPtr pActivationParams, [MarshalAs(UnmanagedType.IUnknown)] out object ppInterface);
+}
+[Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IAudioEndpointVolume {
+  int _0(); int _1(); int _2(); int _3();
+  [PreserveSig] int SetMasterVolumeLevelScalar(float fLevel, ref Guid pguidEventContext);
+  int _4();
+  [PreserveSig] int GetMasterVolumeLevelScalar(out float pfLevel);
+  int _5(); int _6(); int _7(); int _8();
+  [PreserveSig] int SetMute([MarshalAs(UnmanagedType.Bool)] bool bMute, ref Guid pguidEventContext);
+  [PreserveSig] int GetMute([MarshalAs(UnmanagedType.Bool)] out bool pbMute);
+}
+public static class HomeOsAudio {
+  private static IAudioEndpointVolume GetVol() {
+    var enumerator = (IMMDeviceEnumerator)(new MMDeviceEnumerator());
+    IMMDevice dev;
+    Marshal.ThrowExceptionForHR(enumerator.GetDefaultAudioEndpoint(0, 1, out dev));
+    var iid = typeof(IAudioEndpointVolume).GUID;
+    object o;
+    Marshal.ThrowExceptionForHR(dev.Activate(ref iid, 23, IntPtr.Zero, out o));
+    return (IAudioEndpointVolume)o;
+  }
+  public static string GetState() {
+    var v = GetVol();
+    float level; bool muted;
+    Marshal.ThrowExceptionForHR(v.GetMasterVolumeLevelScalar(out level));
+    Marshal.ThrowExceptionForHR(v.GetMute(out muted));
+    return Math.Round(level * 100) + "|" + (muted ? "1" : "0");
+  }
+  public static string SetVolume(float level) {
+    var v = GetVol();
+    var ctx = Guid.Empty;
+    Marshal.ThrowExceptionForHR(v.SetMasterVolumeLevelScalar(Math.Max(0f, Math.Min(1f, level)), ref ctx));
+    return GetState();
+  }
+  public static string SetMuted(bool muted) {
+    var v = GetVol();
+    var ctx = Guid.Empty;
+    Marshal.ThrowExceptionForHR(v.SetMute(muted, ref ctx));
+    return GetState();
+  }
+}
+"@
+${body}`
+}
+
+export function encodePowerShellCommand(script: string): string {
+  return Buffer.from(script, 'utf16le').toString('base64')
+}
+
+export function parseWindowsAudioOutput(stdout: string): HardwareControlsState['volume'] {
+  const match = stdout.match(/(\d{1,3})\|([01])/)
+  if (!match) {
+    return { supported: false, percent: null, muted: false }
+  }
+  const percent = Math.max(0, Math.min(100, parseInt(match[1], 10)))
+  return {
+    supported: true,
+    percent,
+    muted: match[2] === '1'
+  }
 }
 
 export interface WindowsAdapterOptions {
@@ -99,7 +201,8 @@ export class WindowsAdapter implements SystemAdapter {
     const xml = buildWindowsWlanProfileXml({
       ssid: input.ssid,
       password: input.password,
-      isHidden: input.isHidden
+      isHidden: input.isHidden,
+      security: input.security
     })
     const profilePath = path.join(
       this.tempDir,
@@ -204,7 +307,20 @@ export class WindowsAdapter implements SystemAdapter {
       }
     }
 
-    let brightness: HardwareControlsState['brightness'] = { supported: false, percent: null }
+    const [brightness, volume] = await Promise.all([
+      this.readBrightnessState(),
+      this.runAudioAction({ kind: 'get' })
+    ])
+
+    return {
+      brightness,
+      ambientLight: { supported: false, lux: null },
+      volume,
+      blankSupported: true
+    }
+  }
+
+  private async readBrightnessState(): Promise<HardwareControlsState['brightness']> {
     try {
       const { stdout } = await this.runner('powershell.exe', [
         '-NoProfile',
@@ -214,17 +330,26 @@ export class WindowsAdapter implements SystemAdapter {
       ])
       const val = parseInt(stdout.trim(), 10)
       if (Number.isFinite(val)) {
-        brightness = { supported: true, percent: Math.max(0, Math.min(100, val)) }
+        return { supported: true, percent: Math.max(0, Math.min(100, val)) }
       }
     } catch {
       // Desktop monitors without internal backlight report unsupported
     }
+    return { supported: false, percent: null }
+  }
 
-    return {
-      brightness,
-      ambientLight: { supported: false, lux: null },
-      volume: { supported: false, percent: null, muted: false },
-      blankSupported: true
+  private async runAudioAction(action: WindowsAudioAction): Promise<HardwareControlsState['volume']> {
+    try {
+      const encoded = encodePowerShellCommand(buildWindowsAudioScript(action))
+      const { stdout } = await this.runner('powershell.exe', [
+        '-NoProfile',
+        '-NonInteractive',
+        '-EncodedCommand',
+        encoded
+      ])
+      return parseWindowsAudioOutput(stdout)
+    } catch {
+      return { supported: false, percent: null, muted: false }
     }
   }
 
@@ -271,14 +396,34 @@ export class WindowsAdapter implements SystemAdapter {
     const clamped = Math.max(0, Math.min(100, Math.round(percent)))
     if (this.dryRunPower) {
       this.simulatedVolume = clamped
+      return this.getHardwareState()
     }
-    return this.getHardwareState()
+    const [brightness, volume] = await Promise.all([
+      this.readBrightnessState(),
+      this.runAudioAction({ kind: 'set-volume', percent: clamped })
+    ])
+    return {
+      brightness,
+      ambientLight: { supported: false, lux: null },
+      volume,
+      blankSupported: true
+    }
   }
 
   public async setMuted(muted: boolean): Promise<HardwareControlsState> {
     if (this.dryRunPower) {
       this.simulatedMuted = muted
+      return this.getHardwareState()
     }
-    return this.getHardwareState()
+    const [brightness, volume] = await Promise.all([
+      this.readBrightnessState(),
+      this.runAudioAction({ kind: 'set-muted', muted })
+    ])
+    return {
+      brightness,
+      ambientLight: { supported: false, lux: null },
+      volume,
+      blankSupported: true
+    }
   }
 }

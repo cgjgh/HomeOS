@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_APP_SETTINGS } from '@shared/schemas'
 import { App } from '@/App'
 import { useAppStore } from '@/stores/useAppStore'
@@ -167,6 +167,18 @@ describe('AppSettingsDialog', () => {
     expect(diag).toHaveTextContent('Electron: 35.1.0')
     expect(diag).toHaveTextContent('Platform: win32 / x64')
     expect(diag).toHaveTextContent('HomeOS v0.1.0 starting')
+
+    const writeText = vi.fn(async () => undefined)
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true
+    })
+    await user.click(within(dialog).getByRole('button', { name: 'Copy Diagnostics' }))
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1))
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('Electron: 35.1.0'))
+
+    await user.click(within(dialog).getByRole('button', { name: 'Export Logs' }))
+    await waitFor(() => expect(api.exportDiagnostics).toHaveBeenCalledTimes(1))
 
     await user.click(within(dialog).getByRole('button', { name: 'Export Backup' }))
     await waitFor(() => expect(api.exportConfigBundle).toHaveBeenCalledTimes(1))

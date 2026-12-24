@@ -1,8 +1,10 @@
 import { join } from 'node:path'
-import { WebContentsView, type BrowserWindow, type Certificate } from 'electron'
+import { WebContentsView, type BrowserWindow, type Certificate, type Session } from 'electron'
+import type { AppSettings } from '@shared/schemas'
 import { VIEW_INPUT_CHANNELS } from '@shared/viewInputChannels'
 import { isAllowedServiceUrl } from '@shared/servicesSchemas'
 import {
+  isSameOriginUrl,
   normalizeHostKey,
   type ViewBounds,
   type ViewNavAction,
@@ -11,6 +13,18 @@ import {
   type ViewState
 } from '@shared/viewsSchemas'
 import type { TlsTrustStore } from '../security/tlsTrustStore'
+import { WindowEffectsController } from '../window/windowEffects'
+
+export const ALLOWED_EMBEDDED_PERMISSIONS = new Set([
+  'fullscreen',
+  'clipboard-sanitized-write'
+])
+
+export function isAllowedEmbeddedPermission(permission: string): boolean {
+  return ALLOWED_EMBEDDED_PERMISSIONS.has(permission)
+}
+
+const configuredSessions = new WeakSet<Session>()
 
 export interface ViewHandle {
   readonly id: number
@@ -27,12 +41,16 @@ export interface ViewHandle {
   setZoomFactor(factor: number): void
   getZoomFactor(): number
   clearStorageData(): Promise<void>
+  insertCSS?(css: string): Promise<string>
+  removeInsertedCSS?(key: string): Promise<void>
+  setRestrictOrigin?(allowedOriginBaseUrl: string | null): void
   send(channel: string, payload: unknown): void
   destroy(): void
   attach(): void
   detach(): void
   on(event: 'did-start-loading', listener: () => void): void
   on(event: 'did-stop-loading', listener: () => void): void
+  on(event: 'did-finish-load', listener: () => void): void
   on(
     event: 'did-fail-load',
     listener: (errorCode: number, errorDescription: string, validatedURL: string, isMainFrame: boolean) => void
@@ -43,6 +61,7 @@ export interface ViewHandle {
   on(event: 'render-process-gone', listener: (reason: string) => void): void
   on(event: 'unresponsive', listener: () => void): void
   on(event: 'responsive', listener: () => void): void
+  on(event: 'navigation-blocked', listener: (url: string) => void): void
 }
 
 export type ViewHandleFactory = (serviceId: string) => ViewHandle
@@ -50,7 +69,9 @@ export type ViewHandleFactory = (serviceId: string) => ViewHandle
 interface ManagedView {
   serviceId: string
   handle: ViewHandle
+  effects: WindowEffectsController
   lastRequestedUrl: string
+  restrictToOrigin: boolean
   state: ViewState
 }
 
@@ -60,6 +81,7 @@ export interface ViewManagerOptions {
   maxWarmViews: number
   tlsTrustStore: TlsTrustStore
   createView: ViewHandleFactory
+  initialEffects?: Pick<AppSettings, 'showCursor' | 'reducedMotion'>
   onStateChanged?: (state: ViewState) => void
   onLog?: (level: 'info' | 'warn' | 'error', message: string) => void
 }
@@ -78,6 +100,7 @@ export class ViewManager {
   private readonly onLog?: (level: 'info' | 'warn' | 'error', message: string) => void
 
   private maxWarmViews: number
+  private effectsSettings: Pick<AppSettings, 'showCursor' | 'reducedMotion'>
   private activeServiceId: string | null = null
   private overlayHidden = false
   private lastBounds: ViewBounds = { ...DEFAULT_BOUNDS }
@@ -86,8 +109,19 @@ export class ViewManager {
     this.maxWarmViews = Math.max(1, Math.round(options.maxWarmViews))
     this.tlsTrustStore = options.tlsTrustStore
     this.createView = options.createView
+    this.effectsSettings = options.initialEffects ?? { showCursor: true, reducedMotion: false }
     this.onStateChanged = options.onStateChanged
     this.onLog = options.onLog
+  }
+
+  public async applyEffects(
+    settings: Pick<AppSettings, 'showCursor' | 'reducedMotion'>
+  ): Promise<void> {
+    this.effectsSettings = {
+      showCursor: settings.showCursor,
+      reducedMotion: settings.reducedMotion
+    }
+    await Promise.all(Array.from(this.views.values(), (entry) => this.applyEffectsToEntry(entry)))
   }
 
   public ownsWebContents(webContentsId: number): boolean {
@@ -116,7 +150,7 @@ export class ViewManager {
   }
 
   public showView(input: ViewShowInput): ViewState {
-    const { serviceId, url, bounds, zoomFactor } = input
+    const { serviceId, url, bounds, zoomFactor, restrictToOrigin } = input
     this.lastBounds = normalizeBounds(bounds)
 
     let entry = this.views.get(serviceId)
@@ -138,6 +172,11 @@ export class ViewManager {
         entry.handle.setZoomFactor(nextZoom)
       }
 
+      if (restrictToOrigin !== undefined) {
+        entry.restrictToOrigin = Boolean(restrictToOrigin)
+      }
+      entry.handle.setRestrictOrigin?.(entry.restrictToOrigin ? url : null)
+
       if (entry.lastRequestedUrl !== url) {
         entry.lastRequestedUrl = url
         entry.state = {
@@ -147,13 +186,14 @@ export class ViewManager {
           certError: null,
           crashed: false,
           crashReason: null,
-          unresponsive: false
+          unresponsive: false,
+          blockedNavigationUrl: null
         }
         needsLoad = true
       }
     } else {
       const initialZoom = clampZoomFactor(zoomFactor ?? 1)
-      entry = this.createManagedView(serviceId, url, initialZoom)
+      entry = this.createManagedView(serviceId, url, initialZoom, Boolean(restrictToOrigin))
       this.views.set(serviceId, entry)
       this.webContentsToService.set(entry.handle.id, serviceId)
       needsLoad = true
@@ -201,8 +241,9 @@ export class ViewManager {
     if ((action === 'reload' || action === 'force-reload') && entry.state.crashed) {
       const urlToLoad = entry.lastRequestedUrl
       const zoomToApply = entry.state.zoomFactor
+      const restrictToOrigin = entry.restrictToOrigin
       this.destroyManagedEntry(serviceId, entry)
-      const fresh = this.createManagedView(serviceId, urlToLoad, zoomToApply)
+      const fresh = this.createManagedView(serviceId, urlToLoad, zoomToApply, restrictToOrigin)
       this.views.set(serviceId, fresh)
       this.webContentsToService.set(fresh.handle.id, serviceId)
       fresh.state.loading = true
@@ -222,12 +263,14 @@ export class ViewManager {
       entry.state.error = null
       entry.state.certError = null
       entry.state.unresponsive = false
+      entry.state.blockedNavigationUrl = null
       this.emitState(entry.state)
       entry.handle.reload()
     } else if (action === 'force-reload') {
       entry.state.error = null
       entry.state.certError = null
       entry.state.unresponsive = false
+      entry.state.blockedNavigationUrl = null
       this.emitState(entry.state)
       entry.handle.reloadIgnoringCache()
     }
@@ -338,13 +381,30 @@ export class ViewManager {
     entry.handle.destroy()
   }
 
-  private createManagedView(serviceId: string, url: string, initialZoom = 1): ManagedView {
+  private async applyEffectsToEntry(entry: ManagedView): Promise<void> {
+    if (!entry.handle.insertCSS || !entry.handle.removeInsertedCSS) return
+    const wc = {
+      insertCSS: (css: string) => entry.handle.insertCSS!(css),
+      removeInsertedCSS: (key: string) => entry.handle.removeInsertedCSS!(key)
+    }
+    await entry.effects.applyAll(wc, this.effectsSettings).catch(() => undefined)
+  }
+
+  private createManagedView(
+    serviceId: string,
+    url: string,
+    initialZoom = 1,
+    restrictToOrigin = false
+  ): ManagedView {
     const handle = this.createView(serviceId)
     handle.setZoomFactor(initialZoom)
+    handle.setRestrictOrigin?.(restrictToOrigin ? url : null)
     const entry: ManagedView = {
       serviceId,
       handle,
+      effects: new WindowEffectsController(),
       lastRequestedUrl: url,
+      restrictToOrigin,
       state: {
         serviceId,
         url,
@@ -357,7 +417,8 @@ export class ViewManager {
         zoomFactor: initialZoom,
         crashed: false,
         crashReason: null,
-        unresponsive: false
+        unresponsive: false,
+        blockedNavigationUrl: null
       }
     }
 
@@ -376,6 +437,11 @@ export class ViewManager {
       if (currentTitle) entry.state.title = currentTitle
       this.refreshNavFlags(entry)
       this.emitState(entry.state)
+    })
+
+    handle.on('did-finish-load', () => {
+      entry.effects.resetKeys()
+      void this.applyEffectsToEntry(entry)
     })
 
     handle.on('did-fail-load', (errorCode, errorDescription, validatedURL, isMainFrame) => {
@@ -404,6 +470,7 @@ export class ViewManager {
       entry.state.url = nextUrl
       entry.state.error = null
       entry.state.certError = null
+      entry.state.blockedNavigationUrl = null
       this.refreshNavFlags(entry)
       this.emitState(entry.state)
     })
@@ -433,6 +500,12 @@ export class ViewManager {
 
     handle.on('responsive', () => {
       entry.state.unresponsive = false
+      this.emitState(entry.state)
+    })
+
+    handle.on('navigation-blocked', (blockedUrl) => {
+      entry.state.blockedNavigationUrl = blockedUrl
+      this.onLog?.('warn', `Blocked navigation to "${blockedUrl}" in service "${serviceId}"`)
       this.emitState(entry.state)
     })
 
@@ -490,7 +563,10 @@ function normalizeBounds(bounds: ViewBounds): ViewBounds {
   }
 }
 
-export function createElectronViewFactory(getMainWindow: () => BrowserWindow | null): ViewHandleFactory {
+export function createElectronViewFactory(
+  getMainWindow: () => BrowserWindow | null,
+  onLog?: (level: 'info' | 'warn' | 'error', message: string) => void
+): ViewHandleFactory {
   return (serviceId: string): ViewHandle => {
     const view = new WebContentsView({
       webPreferences: {
@@ -503,10 +579,54 @@ export function createElectronViewFactory(getMainWindow: () => BrowserWindow | n
     })
 
     const wc = view.webContents
-    wc.setWindowOpenHandler(({ url }) => {
-      if (isAllowedServiceUrl(url)) {
-        void wc.loadURL(url)
+    let allowedOriginBaseUrl: string | null = null
+    const blockedListeners: Array<(url: string) => void> = []
+    const emitBlocked = (url: string): void => {
+      for (const listener of blockedListeners) {
+        listener(url)
       }
+    }
+
+    if (!configuredSessions.has(wc.session)) {
+      configuredSessions.add(wc.session)
+      wc.session.setPermissionRequestHandler((_wc, permission, callback) => {
+        const allowed = isAllowedEmbeddedPermission(permission)
+        if (!allowed) {
+          onLog?.('warn', `Denied permission "${permission}" in service "${serviceId}"`)
+        }
+        callback(allowed)
+      })
+      wc.session.setPermissionCheckHandler((_wc, permission) =>
+        isAllowedEmbeddedPermission(permission)
+      )
+      wc.session.on('will-download', (_event, item) => {
+        item.cancel()
+        onLog?.('warn', `Blocked download "${item.getFilename()}" in service "${serviceId}"`)
+      })
+    }
+
+    wc.on('will-navigate', (event, url) => {
+      if (!isAllowedServiceUrl(url)) {
+        event.preventDefault()
+        emitBlocked(url)
+        return
+      }
+      if (allowedOriginBaseUrl && !isSameOriginUrl(allowedOriginBaseUrl, url)) {
+        event.preventDefault()
+        emitBlocked(url)
+      }
+    })
+
+    wc.setWindowOpenHandler(({ url }) => {
+      if (!isAllowedServiceUrl(url)) {
+        emitBlocked(url)
+        return { action: 'deny' }
+      }
+      if (allowedOriginBaseUrl && !isSameOriginUrl(allowedOriginBaseUrl, url)) {
+        emitBlocked(url)
+        return { action: 'deny' }
+      }
+      void wc.loadURL(url)
       return { action: 'deny' }
     })
 
@@ -551,6 +671,13 @@ export function createElectronViewFactory(getMainWindow: () => BrowserWindow | n
         await wc.session.clearStorageData()
         await wc.session.clearCache()
       },
+      insertCSS: (css) =>
+        wc.isDestroyed() ? Promise.resolve('') : wc.insertCSS(css, { cssOrigin: 'user' }),
+      removeInsertedCSS: (key) =>
+        wc.isDestroyed() ? Promise.resolve() : wc.removeInsertedCSS(key),
+      setRestrictOrigin: (baseUrl) => {
+        allowedOriginBaseUrl = baseUrl
+      },
       send: (channel, payload) => {
         if (!wc.isDestroyed()) {
           wc.send(channel, payload)
@@ -580,6 +707,8 @@ export function createElectronViewFactory(getMainWindow: () => BrowserWindow | n
           wc.on('did-start-loading', listener as () => void)
         } else if (event === 'did-stop-loading') {
           wc.on('did-stop-loading', listener as () => void)
+        } else if (event === 'did-finish-load') {
+          wc.on('did-finish-load', listener as () => void)
         } else if (event === 'did-fail-load') {
           wc.on('did-fail-load', (_e, code, desc, url, isMainFrame) => {
             ;(listener as (c: number, d: string, u: string, m: boolean) => void)(
@@ -609,6 +738,8 @@ export function createElectronViewFactory(getMainWindow: () => BrowserWindow | n
           wc.on('unresponsive', listener as () => void)
         } else if (event === 'responsive') {
           wc.on('responsive', listener as () => void)
+        } else if (event === 'navigation-blocked') {
+          blockedListeners.push(listener as (url: string) => void)
         }
       }
     }

@@ -89,7 +89,10 @@ export function createService(draft: ServicesConfig, group: ServiceGroup): Servi
     description: '',
     pinned: false,
     zoomFactor: 1,
-    refreshIntervalSec: 0
+    refreshIntervalSec: 0,
+    restrictToOrigin: false,
+    healthCheck: true,
+    healthUrl: ''
   }
 }
 
@@ -103,7 +106,8 @@ export function normalizeDraft(draft: ServicesConfig): ServicesConfig {
         ...service,
         name: service.name.trim(),
         url: service.url.trim(),
-        icon: normalizeIconName(service.icon)
+        icon: normalizeIconName(service.icon),
+        healthUrl: service.healthUrl.trim()
       }))
     }))
   }
@@ -114,8 +118,10 @@ export function normalizeDraft(draft: ServicesConfig): ServicesConfig {
 // ---------------------------------------------------------------------------
 
 export const groupFieldKey = (groupId: string, field: 'name'): string => `group:${groupId}:${field}`
-export const serviceFieldKey = (serviceId: string, field: 'name' | 'url' | 'refresh'): string =>
-  `service:${serviceId}:${field}`
+export const serviceFieldKey = (
+  serviceId: string,
+  field: 'name' | 'url' | 'refresh' | 'healthUrl'
+): string => `service:${serviceId}:${field}`
 
 export interface DraftValidation {
   /** Inline error per field key (see groupFieldKey / serviceFieldKey). */
@@ -190,6 +196,14 @@ export function validateDraft(draft: ServicesConfig): DraftValidation {
           ids,
           `Enter whole seconds from 0 to ${REFRESH_MAX_SEC.toLocaleString()}.`,
           `Service "${label}": auto-refresh must be 0–${REFRESH_MAX_SEC} seconds.`
+        )
+      }
+      if (service.healthUrl.trim() && !isAllowedServiceUrl(service.healthUrl)) {
+        flag(
+          serviceFieldKey(service.id, 'healthUrl'),
+          ids,
+          'Health URL must start with http:// or https://.',
+          `Service "${label}": health URL must start with http:// or https://.`
         )
       }
     }

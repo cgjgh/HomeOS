@@ -382,7 +382,8 @@ export function createMockHomeOsApi(
         zoomFactor: input.zoomFactor ?? 1,
         crashed: false,
         crashReason: null,
-        unresponsive: false
+        unresponsive: false,
+        blockedNavigationUrl: null
       }
       if (input.zoomFactor !== undefined) {
         state.zoomFactor = input.zoomFactor
@@ -626,7 +627,8 @@ export function createMockHomeOsApi(
         canceled: false,
         filePath: filePath ?? 'C:\\mock\\homeos-backup.json',
         importedServices: 6,
-        importedTrustedHosts: 1
+        importedTrustedHosts: 1,
+        importedWallpapers: 0
       }
     })),
     getDiagnosticsReport: vi.fn(async () => ({
@@ -641,6 +643,10 @@ export function createMockHomeOsApi(
         logFilePath: 'C:\\mock\\homeos\\logs\\homeos.log',
         recentLogs: ['[2026-12-24T00:00:00.000Z] [INFO] HomeOS v0.1.0 starting (win32/x64)']
       }
+    })),
+    exportDiagnostics: vi.fn(async (filePath) => ({
+      ok: true as const,
+      data: { canceled: false, filePath: filePath ?? 'C:\\mock\\homeos-diagnostics.txt' }
     })),
     getUpdaterState: vi.fn(async () => ({ ok: true as const, data: { ...updaterState } })),
     checkForUpdates: vi.fn(async () => ({ ok: true as const, data: { ...updaterState } })),

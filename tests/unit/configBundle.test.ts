@@ -23,6 +23,13 @@ describe('configBundle', () => {
         ...DEFAULT_WALLPAPER_CONFIG,
         homescreen: { ...DEFAULT_WALLPAPER_CONFIG.homescreen, mode: 'preset', presetId: 'aurora' }
       },
+      wallpaperAssets: [
+        {
+          fileName: 'local-test.png',
+          mimeType: 'image/png',
+          dataBase64: 'iVBORw0KGgo='
+        }
+      ],
       weatherConfig: {
         ...DEFAULT_WEATHER_CONFIG,
         unitSystem: 'imperial',
@@ -46,6 +53,8 @@ describe('configBundle', () => {
     expect(parsed.trustedHosts).toHaveLength(1)
     expect(parsed.trustedHosts[0].host).toBe('10.0.60.120')
     expect(parsed.wallpaperConfig?.homescreen.presetId).toBe('aurora')
+    expect(parsed.wallpaperAssets).toHaveLength(1)
+    expect(parsed.wallpaperAssets?.[0].fileName).toBe('local-test.png')
     expect(parsed.weatherConfig?.unitSystem).toBe('imperial')
     expect(parsed.weatherConfig?.location?.name).toBe('Denver')
   })

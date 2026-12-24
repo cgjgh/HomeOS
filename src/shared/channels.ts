@@ -62,6 +62,7 @@ export const IPC_CHANNELS = {
   CONFIG_EXPORT_BUNDLE: 'config:export-bundle',
   CONFIG_IMPORT_BUNDLE: 'config:import-bundle',
   DIAGNOSTICS_GET_REPORT: 'diagnostics:get-report',
+  DIAGNOSTICS_EXPORT: 'diagnostics:export',
   UPDATER_GET_STATE: 'updater:get-state',
   UPDATER_CHECK: 'updater:check',
   UPDATER_DOWNLOAD: 'updater:download',

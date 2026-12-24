@@ -88,6 +88,7 @@ test.describe('Shell, Security Posture & App Settings', () => {
         'disconnectWifi',
         'downloadUpdate',
         'exportConfigBundle',
+        'exportDiagnostics',
         'forceReload',
         'getAppInfo',
         'getDiagnosticsReport',

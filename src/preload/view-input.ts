@@ -1,6 +1,12 @@
 import { ipcRenderer } from 'electron'
 import { VIEW_INPUT_CHANNELS } from '@shared/viewInputChannels'
-import { applyVirtualKey, classifyInputType, findEditableTarget } from '@shared/inputEngine'
+import {
+  applyVirtualKey,
+  classifyInputType,
+  findEditableTarget,
+  findEditableTargetFromEvent,
+  getDeepActiveElement
+} from '@shared/inputEngine'
 
 let lastFocusedElement: HTMLElement | null = null
 let blurTimer: ReturnType<typeof setTimeout> | null = null
@@ -9,7 +15,7 @@ function installInputBridge(): void {
   document.addEventListener(
     'focusin',
     (event: FocusEvent) => {
-      const target = findEditableTarget(event.target)
+      const target = findEditableTargetFromEvent(event)
       if (!target) return
 
       if (blurTimer) {
@@ -28,7 +34,7 @@ function installInputBridge(): void {
   document.addEventListener(
     'focusout',
     (event: FocusEvent) => {
-      const target = findEditableTarget(event.target)
+      const target = findEditableTargetFromEvent(event)
       if (!target) return
 
       if (blurTimer) {
@@ -42,7 +48,7 @@ function installInputBridge(): void {
         if (!document.hasFocus()) {
           return
         }
-        const active = findEditableTarget(document.activeElement)
+        const active = findEditableTarget(getDeepActiveElement(document))
         if (!active) {
           lastFocusedElement = null
           ipcRenderer.send(VIEW_INPUT_CHANNELS.BLUR)
@@ -53,7 +59,7 @@ function installInputBridge(): void {
   )
 
   window.addEventListener('resize', () => {
-    if (lastFocusedElement?.isConnected && document.activeElement === lastFocusedElement) {
+    if (lastFocusedElement?.isConnected && getDeepActiveElement(document) === lastFocusedElement) {
       lastFocusedElement.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
     }
   })
@@ -61,7 +67,7 @@ function installInputBridge(): void {
   ipcRenderer.on(VIEW_INPUT_CHANNELS.KEY, (_event, key: unknown) => {
     if (typeof key !== 'string' || !key) return
 
-    const active = findEditableTarget(document.activeElement)
+    const active = findEditableTarget(getDeepActiveElement(document))
     const target = active ?? (lastFocusedElement?.isConnected ? lastFocusedElement : null)
     if (!target) return
 

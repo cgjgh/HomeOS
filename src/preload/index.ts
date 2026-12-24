@@ -126,6 +126,8 @@ const homeOsApi: HomeOsApi = {
   importConfigBundle: (filePath?: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.CONFIG_IMPORT_BUNDLE, filePath ? { filePath } : undefined),
   getDiagnosticsReport: () => ipcRenderer.invoke(IPC_CHANNELS.DIAGNOSTICS_GET_REPORT),
+  exportDiagnostics: (filePath?: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.DIAGNOSTICS_EXPORT, filePath ? { filePath } : undefined),
   getUpdaterState: () => ipcRenderer.invoke(IPC_CHANNELS.UPDATER_GET_STATE),
   checkForUpdates: () => ipcRenderer.invoke(IPC_CHANNELS.UPDATER_CHECK),
   downloadUpdate: () => ipcRenderer.invoke(IPC_CHANNELS.UPDATER_DOWNLOAD),

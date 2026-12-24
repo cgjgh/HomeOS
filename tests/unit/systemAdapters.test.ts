@@ -3,7 +3,12 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LinuxAdapter } from '@main/system/linuxAdapter'
-import { buildWindowsWlanProfileXml, WindowsAdapter } from '@main/system/windowsAdapter'
+import {
+  buildWindowsWlanProfileXml,
+  parseWindowsAudioOutput,
+  resolveWindowsWlanAuth,
+  WindowsAdapter
+} from '@main/system/windowsAdapter'
 import type { CommandRunner } from '@main/system/types'
 
 const virtualIio = vi.hoisted(() => ({
@@ -239,6 +244,18 @@ describe('WindowsAdapter', () => {
     const openXml = buildWindowsWlanProfileXml({ ssid: 'Guest' })
     expect(openXml).toContain('<authentication>open</authentication>')
 
+    expect(resolveWindowsWlanAuth('secret', 'WPA3-Personal')).toBe('WPA3SAE')
+    expect(resolveWindowsWlanAuth('secret', 'WPA2')).toBe('WPA2PSK')
+    expect(resolveWindowsWlanAuth(undefined, 'WPA3')).toBe('open')
+
+    const wpa3Xml = buildWindowsWlanProfileXml({
+      ssid: 'ModernNet',
+      password: 'secret',
+      security: 'WPA3-Personal (SAE)'
+    })
+    expect(wpa3Xml).toContain('<authentication>WPA3SAE</authentication>')
+    expect(wpa3Xml).toContain('<encryption>AES</encryption>')
+
     const runner = vi.fn<CommandRunner>(async () => ({ stdout: '', stderr: '' }))
     const adapter = new WindowsAdapter({ runner, tempDir })
 
@@ -327,5 +344,43 @@ describe('WindowsAdapter', () => {
     expect(state.volume).toEqual({ supported: true, percent: 55, muted: true })
     expect((await dryAdapter.blankScreen()).dryRun).toBe(true)
     expect(runner).not.toHaveBeenCalled()
+  })
+
+  it('parses Windows Core Audio output and controls live volume/mute via EncodedCommand', async () => {
+    expect(parseWindowsAudioOutput('48|0\n')).toEqual({ supported: true, percent: 48, muted: false })
+    expect(parseWindowsAudioOutput('CLIXML\n100|1\r\n')).toEqual({
+      supported: true,
+      percent: 100,
+      muted: true
+    })
+    expect(parseWindowsAudioOutput('nope')).toEqual({
+      supported: false,
+      percent: null,
+      muted: false
+    })
+
+    const runner = vi.fn<CommandRunner>(async (_file, args) => {
+      if (args.includes('-EncodedCommand')) {
+        return { stdout: '62|1\r\n', stderr: '' }
+      }
+      return { stdout: '75\r\n', stderr: '' }
+    })
+    const liveAdapter = new WindowsAdapter({ runner, dryRunPower: false })
+    const state = await liveAdapter.getHardwareState()
+    expect(state.brightness).toEqual({ supported: true, percent: 75 })
+    expect(state.volume).toEqual({ supported: true, percent: 62, muted: true })
+
+    await liveAdapter.setVolume(40)
+    await liveAdapter.setMuted(false)
+    expect(
+      runner.mock.calls.some((call) => call[0] === 'powershell.exe' && call[1].includes('-EncodedCommand'))
+    ).toBe(true)
+
+    const failingRunner = vi.fn<CommandRunner>(async () => {
+      throw new Error('COM unavailable')
+    })
+    const fallbackAdapter = new WindowsAdapter({ runner: failingRunner, dryRunPower: false })
+    const fallbackState = await fallbackAdapter.getHardwareState()
+    expect(fallbackState.volume).toEqual({ supported: false, percent: null, muted: false })
   })
 })

@@ -3,8 +3,12 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createTlsTrustStore, type TlsTrustStore } from '@main/security/tlsTrustStore'
-import { ViewManager, type ViewHandle } from '@main/views/viewManager'
-import type { ViewBounds, ViewState } from '@shared/viewsSchemas'
+import {
+  isAllowedEmbeddedPermission,
+  ViewManager,
+  type ViewHandle
+} from '@main/views/viewManager'
+import { isSameOriginUrl, type ViewBounds, type ViewState } from '@shared/viewsSchemas'
 
 interface FakeView extends ViewHandle {
   attached: boolean
@@ -18,6 +22,9 @@ interface FakeView extends ViewHandle {
   reloadIgnoringCacheSpy: ReturnType<typeof vi.fn>
   clearStorageDataSpy: ReturnType<typeof vi.fn>
   sendSpy: ReturnType<typeof vi.fn>
+  insertCSSSpy: ReturnType<typeof vi.fn>
+  removeInsertedCSSSpy: ReturnType<typeof vi.fn>
+  setRestrictOriginSpy: ReturnType<typeof vi.fn>
   zoomFactor: number
 }
 
@@ -37,6 +44,10 @@ function createFakeViewFactory() {
     const reloadIgnoringCacheSpy = vi.fn()
     const clearStorageDataSpy = vi.fn(async () => undefined)
     const sendSpy = vi.fn()
+    let nextCssKey = 1
+    const insertCSSSpy = vi.fn(async () => `css-${nextCssKey++}`)
+    const removeInsertedCSSSpy = vi.fn(async () => undefined)
+    const setRestrictOriginSpy = vi.fn()
 
     const fake: FakeView = {
       id,
@@ -51,6 +62,9 @@ function createFakeViewFactory() {
       reloadIgnoringCacheSpy,
       clearStorageDataSpy,
       sendSpy,
+      insertCSSSpy,
+      removeInsertedCSSSpy,
+      setRestrictOriginSpy,
       setBounds: (b) => {
         fake.bounds = b
       },
@@ -72,6 +86,9 @@ function createFakeViewFactory() {
       },
       getZoomFactor: () => fake.zoomFactor,
       clearStorageData: clearStorageDataSpy,
+      insertCSS: insertCSSSpy,
+      removeInsertedCSS: removeInsertedCSSSpy,
+      setRestrictOrigin: setRestrictOriginSpy,
       send: sendSpy,
       destroy: () => {
         fake.destroyed = true
@@ -379,5 +396,72 @@ describe('ViewManager', () => {
     await manager.clearSession('ha')
     expect(view.clearStorageDataSpy).toHaveBeenCalledTimes(1)
     expect(view.reloadIgnoringCacheSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('applies cursor and reduced-motion CSS across warm views and re-applies on did-finish-load', async () => {
+    const { factory, created } = createFakeViewFactory()
+    const manager = new ViewManager({
+      maxWarmViews: 4,
+      tlsTrustStore: tlsStore,
+      createView: factory,
+      initialEffects: { showCursor: true, reducedMotion: false }
+    })
+
+    manager.showView({ serviceId: 'a', url: 'http://127.0.0.1:1', bounds: BOUNDS })
+    manager.showView({ serviceId: 'b', url: 'http://127.0.0.1:2', bounds: BOUNDS })
+    const viewA = created.get('a')!
+    const viewB = created.get('b')!
+
+    await manager.applyEffects({ showCursor: false, reducedMotion: true })
+    expect(viewA.insertCSSSpy).toHaveBeenCalledTimes(2)
+    expect(viewB.insertCSSSpy).toHaveBeenCalledTimes(2)
+
+    await manager.applyEffects({ showCursor: true, reducedMotion: false })
+    expect(viewA.removeInsertedCSSSpy).toHaveBeenCalledTimes(2)
+    expect(viewB.removeInsertedCSSSpy).toHaveBeenCalledTimes(2)
+
+    await manager.applyEffects({ showCursor: false, reducedMotion: false })
+    expect(viewA.insertCSSSpy).toHaveBeenCalledTimes(3)
+    viewA.emit('did-finish-load')
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(viewA.insertCSSSpy).toHaveBeenCalledTimes(4)
+  })
+
+  it('enforces permission allowlist, origin restriction helper, and blocked navigation state', () => {
+    expect(isAllowedEmbeddedPermission('fullscreen')).toBe(true)
+    expect(isAllowedEmbeddedPermission('clipboard-sanitized-write')).toBe(true)
+    expect(isAllowedEmbeddedPermission('geolocation')).toBe(false)
+    expect(isAllowedEmbeddedPermission('media')).toBe(false)
+    expect(isAllowedEmbeddedPermission('notifications')).toBe(false)
+
+    expect(isSameOriginUrl('http://10.0.10.20:8123/lovelace', 'http://10.0.10.20:8123/config')).toBe(true)
+    expect(isSameOriginUrl('http://10.0.10.20:8123/', 'https://example.com/')).toBe(false)
+    expect(isSameOriginUrl('http://10.0.10.20:8123/', 'not-a-url')).toBe(false)
+
+    const { factory, created } = createFakeViewFactory()
+    const onLog = vi.fn()
+    const manager = new ViewManager({
+      maxWarmViews: 4,
+      tlsTrustStore: tlsStore,
+      createView: factory,
+      onLog
+    })
+
+    manager.showView({
+      serviceId: 'ha',
+      url: 'http://10.0.10.20:8123/',
+      bounds: BOUNDS,
+      restrictToOrigin: true
+    })
+    const view = created.get('ha')!
+    expect(view.setRestrictOriginSpy).toHaveBeenCalledWith('http://10.0.10.20:8123/')
+
+    view.emit('navigation-blocked', 'https://evil.example.com/')
+    expect(manager.getState('ha')?.blockedNavigationUrl).toBe('https://evil.example.com/')
+    expect(onLog).toHaveBeenCalledWith('warn', expect.stringContaining('evil.example.com'))
+
+    view.emit('did-navigate', 'http://10.0.10.20:8123/config')
+    expect(manager.getState('ha')?.blockedNavigationUrl).toBeNull()
   })
 })

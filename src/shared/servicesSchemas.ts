@@ -47,7 +47,17 @@ export const ServiceInputSchema = z.object({
     .max(2.0)
     .default(1)
     .transform((n) => Number(n.toFixed(2))),
-  refreshIntervalSec: z.number().int().min(0).max(86_400).default(0)
+  refreshIntervalSec: z.number().int().min(0).max(86_400).default(0),
+  restrictToOrigin: z.boolean().default(false),
+  healthCheck: z.boolean().default(true),
+  healthUrl: z
+    .string()
+    .trim()
+    .default('')
+    .refine(
+      (value) => value === '' || isAllowedServiceUrl(value),
+      'Health URL must be empty or a valid http:// or https:// URL'
+    )
 })
 
 export const ServiceGroupInputSchema = z.object({
@@ -66,6 +76,9 @@ export interface Service {
   pinned: boolean
   zoomFactor: number
   refreshIntervalSec: number
+  restrictToOrigin: boolean
+  healthCheck: boolean
+  healthUrl: string
 }
 
 export interface ServiceGroup {
@@ -93,6 +106,9 @@ type RawServicesConfig = {
       pinned: boolean
       zoomFactor: number
       refreshIntervalSec: number
+      restrictToOrigin: boolean
+      healthCheck: boolean
+      healthUrl: string
     }>
   }>
 }
@@ -147,7 +163,10 @@ export function normalizeServicesConfig(raw: RawServicesConfig): ServicesConfig 
         description: service.description,
         pinned: service.pinned,
         zoomFactor: service.zoomFactor,
-        refreshIntervalSec: service.refreshIntervalSec
+        refreshIntervalSec: service.refreshIntervalSec,
+        restrictToOrigin: service.restrictToOrigin,
+        healthCheck: service.healthCheck,
+        healthUrl: service.healthUrl
       }
     })
 

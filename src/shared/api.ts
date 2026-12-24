@@ -44,6 +44,7 @@ import type { UpdaterState } from './updaterSchemas'
 import type {
   ConfigBundleExportResult,
   ConfigBundleImportResult,
+  DiagnosticsExportResult,
   DiagnosticsReport
 } from './diagnosticsSchemas'
 import type {
@@ -109,6 +110,7 @@ export interface HomeOsApi {
   exportConfigBundle: (filePath?: string) => Promise<IpcResult<ConfigBundleExportResult>>
   importConfigBundle: (filePath?: string) => Promise<IpcResult<ConfigBundleImportResult>>
   getDiagnosticsReport: () => Promise<IpcResult<DiagnosticsReport>>
+  exportDiagnostics: (filePath?: string) => Promise<IpcResult<DiagnosticsExportResult>>
   getUpdaterState: () => Promise<IpcResult<UpdaterState>>
   checkForUpdates: () => Promise<IpcResult<UpdaterState>>
   downloadUpdate: () => Promise<IpcResult<UpdaterState>>

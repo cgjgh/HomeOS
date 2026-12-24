@@ -4,6 +4,13 @@ import { TrustedHostEntrySchema } from './viewsSchemas'
 import { WallpaperConfigSchema } from './wallpaperSchemas'
 import { WeatherConfigSchema } from './weatherSchemas'
 
+export const BundledWallpaperAssetSchema = z.object({
+  fileName: z.string().trim().min(1).max(200),
+  mimeType: z.string().trim().min(1).max(100),
+  dataBase64: z.string().min(1)
+})
+export type BundledWallpaperAsset = z.infer<typeof BundledWallpaperAssetSchema>
+
 export const ConfigBundleSchema = z.object({
   version: z.literal(1),
   exportedAt: z.string().min(1),
@@ -11,6 +18,7 @@ export const ConfigBundleSchema = z.object({
   servicesYaml: z.string().min(1),
   trustedHosts: z.array(TrustedHostEntrySchema).default([]),
   wallpaperConfig: WallpaperConfigSchema.optional(),
+  wallpaperAssets: z.array(BundledWallpaperAssetSchema).optional(),
   weatherConfig: WeatherConfigSchema.optional()
 })
 export type ConfigBundle = z.infer<typeof ConfigBundleSchema>
@@ -32,6 +40,12 @@ export interface ConfigBundleImportResult {
   filePath?: string
   importedServices: number
   importedTrustedHosts: number
+  importedWallpapers?: number
+}
+
+export interface DiagnosticsExportResult {
+  canceled: boolean
+  filePath?: string
 }
 
 export interface DiagnosticsReport {

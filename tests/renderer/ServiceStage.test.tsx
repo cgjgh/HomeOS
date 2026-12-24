@@ -311,4 +311,38 @@ describe('ServiceStage', () => {
       })
     })
   })
+
+  it('shows dismissible blocked navigation banner when view blocks external origin navigation', async () => {
+    createMockHomeOsApi()
+    const user = userEvent.setup()
+    render(<App />)
+
+    await waitFor(() => expect(screen.getAllByTestId('service-card')).toHaveLength(6))
+    await user.click(screen.getByRole('button', { name: 'Open Plex' }))
+    await screen.findByTestId('service-toolbar')
+
+    act(() => {
+      useViewStore.getState().applyViewStateEvent({
+        serviceId: 'plex',
+        url: 'https://app.plex.tv',
+        title: 'Plex',
+        loading: false,
+        canGoBack: false,
+        canGoForward: false,
+        error: null,
+        certError: null,
+        zoomFactor: 1,
+        crashed: false,
+        crashReason: null,
+        unresponsive: false,
+        blockedNavigationUrl: 'https://external.example.com/'
+      })
+    })
+
+    const banner = await screen.findByTestId('view-blocked-nav-banner')
+    expect(banner).toHaveTextContent('https://external.example.com/')
+
+    await user.click(within(banner).getByRole('button', { name: 'Dismiss blocked navigation notice' }))
+    expect(screen.queryByTestId('view-blocked-nav-banner')).not.toBeInTheDocument()
+  })
 })

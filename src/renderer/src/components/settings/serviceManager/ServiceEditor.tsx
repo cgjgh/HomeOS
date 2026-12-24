@@ -99,6 +99,7 @@ export function ServiceEditor({
   const nameError = fieldErrors[serviceFieldKey(service.id, 'name')]
   const urlError = fieldErrors[serviceFieldKey(service.id, 'url')]
   const refreshError = fieldErrors[serviceFieldKey(service.id, 'refresh')]
+  const healthUrlError = fieldErrors[serviceFieldKey(service.id, 'healthUrl')]
   // Local text so partially typed / invalid numbers stay visible (and flagged) instead of being dropped.
   const [refreshText, setRefreshText] = useState(() =>
     Number.isFinite(service.refreshIntervalSec) ? String(service.refreshIntervalSec) : ''
@@ -177,6 +178,43 @@ export function ServiceEditor({
           checked={service.pinned}
           onCheckedChange={(pinned) => onChange({ pinned })}
         />
+        <SettingSwitchRow
+          id="service-restrict-origin-switch"
+          label="Restrict to origin"
+          description="Block navigation to external websites outside this service's host and port."
+          checked={service.restrictToOrigin}
+          onCheckedChange={(restrictToOrigin) => onChange({ restrictToOrigin })}
+        />
+        <SettingSwitchRow
+          id="service-health-check-switch"
+          label="Health check"
+          description="Probe this service to show online/offline status dots."
+          checked={service.healthCheck}
+          onCheckedChange={(healthCheck) => onChange({ healthCheck })}
+        />
+        {service.healthCheck && (
+          <div className="settings-card flex flex-col gap-4 p-4">
+            <Field
+              id="service-health-url-input"
+              label="Custom Health URL"
+              error={healthUrlError}
+              hint="Optional. Defaults to the main Service URL."
+            >
+              <input
+                {...fieldA11y('service-health-url-input', { error: healthUrlError, hint: true })}
+                type="url"
+                inputMode="url"
+                autoCapitalize="off"
+                autoCorrect="off"
+                spellCheck={false}
+                value={service.healthUrl}
+                onChange={(e) => onChange({ healthUrl: e.target.value })}
+                placeholder="http://10.0.10.200:1880/api/health"
+                className="settings-field"
+              />
+            </Field>
+          </div>
+        )}
       </SettingsSection>
 
       <SettingsSection title="Advanced">

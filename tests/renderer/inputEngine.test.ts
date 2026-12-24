@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
-import { applyVirtualKey, classifyInputType, findEditableTarget } from '@shared/inputEngine'
+import {
+  applyVirtualKey,
+  classifyInputType,
+  findEditableTarget,
+  findEditableTargetFromEvent,
+  getDeepActiveElement
+} from '@shared/inputEngine'
 
 describe('inputEngine', () => {
   it('classifies text and numeric inputs accurately', () => {
@@ -100,5 +106,36 @@ describe('inputEngine', () => {
     applyVirtualKey(field, '{enter}')
     expect(onSubmit).toHaveBeenCalledTimes(1)
     form.remove()
+  })
+
+  it('traverses open Shadow DOM for getDeepActiveElement, composed events, and virtual keys', () => {
+    const outerHost = document.createElement('div')
+    const outerShadow = outerHost.attachShadow({ mode: 'open' })
+    const innerHost = document.createElement('div')
+    const innerShadow = innerHost.attachShadow({ mode: 'open' })
+    const shadowInput = document.createElement('input')
+    shadowInput.type = 'text'
+    innerShadow.appendChild(shadowInput)
+    outerShadow.appendChild(innerHost)
+    document.body.appendChild(outerHost)
+
+    shadowInput.focus()
+    expect(getDeepActiveElement(document)).toBe(shadowInput)
+
+    let matchedFromEvent: HTMLElement | null = null
+    const listener = (event: Event): void => {
+      matchedFromEvent = findEditableTargetFromEvent(event)
+    }
+    outerHost.addEventListener('custom-focus', listener)
+    shadowInput.dispatchEvent(new Event('custom-focus', { bubbles: true, composed: true }))
+    expect(matchedFromEvent).toBe(shadowInput)
+
+    applyVirtualKey(shadowInput, 'H')
+    applyVirtualKey(shadowInput, 'A')
+    expect(shadowInput.value).toBe('HA')
+    applyVirtualKey(shadowInput, '{bksp}')
+    expect(shadowInput.value).toBe('H')
+
+    outerHost.remove()
   })
 })

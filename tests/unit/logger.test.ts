@@ -37,5 +37,9 @@ describe('AppLogger', () => {
     expect(fs.existsSync(backupPath)).toBe(true)
     expect(fs.existsSync(logger.getLogFilePath())).toBe(true)
     expect(logger.readRecentLines(10).some((l) => l.includes('Third line'))).toBe(true)
+
+    const allLogs = logger.readAllLogs(20)
+    expect(allLogs.some((l) => l.includes('Second line'))).toBe(true)
+    expect(allLogs.some((l) => l.includes('Third line'))).toBe(true)
   })
 })

@@ -55,6 +55,24 @@ export class AppLogger {
     }
   }
 
+  public readAllLogs(maxLines = 2000): string[] {
+    if (maxLines <= 0) return []
+    const combined: string[] = []
+    for (const filePath of [this.backupFilePath, this.logFilePath]) {
+      try {
+        if (!fs.existsSync(filePath)) continue
+        const content = fs.readFileSync(filePath, 'utf8')
+        for (const raw of content.split(/\r?\n/)) {
+          const line = raw.trimEnd()
+          if (line.length > 0) combined.push(line)
+        }
+      } catch {
+        // Ignore unreadable log slice
+      }
+    }
+    return combined.slice(-maxLines)
+  }
+
   private write(level: LogLevel, message: string): void {
     const sanitized = message.replace(/\r?\n/g, ' | ')
     const line = `[${this.now().toISOString()}] [${level}] ${sanitized}\n`

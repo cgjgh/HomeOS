@@ -140,4 +140,42 @@ describe('servicesSchemas', () => {
       }).success
     ).toBe(false)
   })
+
+  it('defaults restrictToOrigin, healthCheck, and validates optional healthUrl', () => {
+    const parsed = ServicesConfigSchema.parse({
+      groups: [
+        {
+          name: 'Ops',
+          services: [
+            { name: 'Default', url: 'http://10.0.10.1' },
+            {
+              name: 'Custom',
+              url: 'http://10.0.10.2',
+              restrictToOrigin: true,
+              healthCheck: false,
+              healthUrl: 'http://10.0.10.2/api/health'
+            }
+          ]
+        }
+      ]
+    })
+
+    expect(parsed.groups[0].services[0].restrictToOrigin).toBe(false)
+    expect(parsed.groups[0].services[0].healthCheck).toBe(true)
+    expect(parsed.groups[0].services[0].healthUrl).toBe('')
+    expect(parsed.groups[0].services[1].restrictToOrigin).toBe(true)
+    expect(parsed.groups[0].services[1].healthCheck).toBe(false)
+    expect(parsed.groups[0].services[1].healthUrl).toBe('http://10.0.10.2/api/health')
+
+    expect(
+      ServicesConfigSchema.safeParse({
+        groups: [
+          {
+            name: 'Bad',
+            services: [{ name: 'BadHealth', url: 'http://10.0.10.1', healthUrl: 'ftp://bad' }]
+          }
+        ]
+      }).success
+    ).toBe(false)
+  })
 })

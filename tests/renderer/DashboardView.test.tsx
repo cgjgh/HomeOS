@@ -52,6 +52,7 @@ describe('DashboardView', () => {
     expect(within(pinnedSection).getByRole('button', { name: 'Plex' })).toBeInTheDocument()
     await waitFor(() => {
       expect(screen.getAllByTestId('service-health-dot')).toHaveLength(6)
+      expect(within(pinnedSection).getAllByTestId('sidebar-health-dot')).toHaveLength(3)
     })
     expect(screen.queryByText('Hardened sandbox')).not.toBeInTheDocument()
   })

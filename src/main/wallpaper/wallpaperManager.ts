@@ -16,6 +16,7 @@ import {
   type WallpaperSlotConfig,
   type WallpaperTarget
 } from '@shared/wallpaperSchemas'
+import type { BundledWallpaperAsset } from '@shared/diagnosticsSchemas'
 import { ConfigStore } from '../config/configStore'
 import { fetchOnlineWallpaper } from './onlineWallpaperSources'
 import { detectImageFormatFromBuffer, MAX_WALLPAPER_BYTES } from './wallpaperProtocol'
@@ -385,10 +386,117 @@ export class WallpaperManager {
 
   public replaceConfig(nextConfig: WallpaperConfig): WallpaperPublicState {
     this.config = WallpaperConfigSchema.parse(nextConfig)
+    this.pruneMissingReferences()
     this.persistConfig()
     this.scheduleTarget('homescreen')
     this.scheduleTarget('lockscreen')
     return this.emitState()
+  }
+
+  public exportLocalAssets(): BundledWallpaperAsset[] {
+    const assets: BundledWallpaperAsset[] = []
+    for (const entry of this.config.library) {
+      if (!isSafeFlatFileName(entry.fileName)) continue
+      const fullPath = path.join(this.wallpapersDir, entry.fileName)
+      try {
+        if (!fs.existsSync(fullPath)) continue
+        const stat = fs.statSync(fullPath)
+        if (!stat.isFile() || stat.size === 0 || stat.size > MAX_WALLPAPER_BYTES) continue
+        const buffer = fs.readFileSync(fullPath)
+        assets.push({
+          fileName: entry.fileName,
+          mimeType: entry.mimeType,
+          dataBase64: buffer.toString('base64')
+        })
+      } catch (error) {
+        this.onLog?.(
+          'warn',
+          `Skipped wallpaper asset "${entry.fileName}" during export: ${error instanceof Error ? error.message : String(error)}`
+        )
+      }
+    }
+    return assets
+  }
+
+  public importBundledConfig(
+    nextConfig: WallpaperConfig,
+    assets: BundledWallpaperAsset[] = []
+  ): { state: WallpaperPublicState; importedWallpapers: number } {
+    fs.mkdirSync(this.wallpapersDir, { recursive: true })
+    let importedWallpapers = 0
+
+    for (const asset of assets) {
+      if (!isSafeFlatFileName(asset.fileName)) {
+        this.onLog?.('warn', `Skipped unsafe wallpaper asset filename "${asset.fileName}" during import`)
+        continue
+      }
+      let buffer: Buffer
+      try {
+        buffer = Buffer.from(asset.dataBase64, 'base64')
+      } catch {
+        continue
+      }
+      if (buffer.byteLength === 0 || buffer.byteLength > MAX_WALLPAPER_BYTES) {
+        continue
+      }
+      if (!detectImageFormatFromBuffer(buffer)) {
+        this.onLog?.('warn', `Skipped invalid image asset "${asset.fileName}" during import`)
+        continue
+      }
+      try {
+        writeBufferAtomic(path.join(this.wallpapersDir, asset.fileName), buffer)
+        importedWallpapers++
+      } catch (error) {
+        this.onLog?.(
+          'warn',
+          `Failed to restore wallpaper asset "${asset.fileName}": ${error instanceof Error ? error.message : String(error)}`
+        )
+      }
+    }
+
+    this.config = WallpaperConfigSchema.parse(nextConfig)
+    this.pruneMissingReferences()
+    this.persistConfig()
+    this.scheduleTarget('homescreen')
+    this.scheduleTarget('lockscreen')
+    return { state: this.emitState(), importedWallpapers }
+  }
+
+  private pruneMissingReferences(): boolean {
+    let dirty = false
+    const keptLibrary: LocalWallpaperEntry[] = []
+    for (const entry of this.config.library) {
+      const fullPath = path.join(this.wallpapersDir, entry.fileName)
+      if (isSafeFlatFileName(entry.fileName) && fs.existsSync(fullPath)) {
+        keptLibrary.push(entry)
+      } else {
+        dirty = true
+      }
+    }
+    if (dirty) {
+      this.config.library = keptLibrary
+    }
+
+    const validIds = new Set(keptLibrary.map((entry) => entry.id))
+    for (const target of ['homescreen', 'lockscreen'] as const) {
+      const slot = this.config[target]
+      if (slot.localId && !validIds.has(slot.localId)) {
+        slot.localId = null
+        if (slot.mode === 'local') {
+          slot.mode = 'none'
+        }
+        dirty = true
+      }
+      if (
+        slot.cachedFileName &&
+        (!isSafeFlatFileName(slot.cachedFileName) ||
+          !fs.existsSync(path.join(this.wallpapersDir, slot.cachedFileName)))
+      ) {
+        slot.cachedFileName = null
+        dirty = true
+      }
+    }
+    return dirty
   }
 
   public dispose(): void {
@@ -461,6 +569,13 @@ export class WallpaperManager {
     this.onStateChanged?.(publicState)
     return publicState
   }
+}
+
+function isSafeFlatFileName(fileName: string): boolean {
+  if (!fileName || fileName.includes('..') || fileName.includes('/') || fileName.includes('\\')) {
+    return false
+  }
+  return path.basename(fileName) === fileName
 }
 
 export function createWallpaperManager(

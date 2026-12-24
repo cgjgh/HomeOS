@@ -82,6 +82,7 @@ import {
   type ConfigBundleExportResult,
   type ConfigBundleFileInput,
   type ConfigBundleImportResult,
+  type DiagnosticsExportResult,
   type DiagnosticsReport
 } from '@shared/diagnosticsSchemas'
 import {
@@ -174,7 +175,7 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
   const capMaxWarmViews = resolveEffectiveMaxWarmViews ?? ((requested: number) => requested)
   const requireUnlocked = (): void => lockScreenController.assertNotLocked()
   const requireAdmin = (): void => lockScreenController.assertAdminAuthorized()
-  const OPERATOR_SETTINGS_KEYS = new Set(['sidebarCollapsed', 'theme'])
+  const OPERATOR_SETTINGS_KEYS = new Set(['sidebarCollapsed', 'theme', 'autoBrightness'])
   const isOperatorSafeSettingsPatch = (patch: Record<string, unknown>): boolean => {
     const keys = Object.keys(patch)
     return keys.length > 0 && keys.every((key) => OPERATOR_SETTINGS_KEYS.has(key))
@@ -243,6 +244,7 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
       if (win && !win.isDestroyed()) {
         await effects.applyAll(win.webContents, saved)
       }
+      await viewManager.applyEffects(saved)
 
       const { requiresRestart, restartReasons } = computeRestartRequirements(getBootSettings(), saved)
       return {
@@ -265,6 +267,7 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
     if (win && !win.isDestroyed()) {
       await effects.applyAll(win.webContents, defaults)
     }
+    await viewManager.applyEffects(defaults)
 
     return defaults
   })
@@ -706,11 +709,13 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
       }
 
       const loadedServices = servicesStore.load()
+      const wallpaperAssets = wallpaperManager.exportLocalAssets()
       const bundle = createConfigBundle({
         appSettings: getCurrentSettings(),
         servicesYaml: serializeServicesYaml(loadedServices.data),
         trustedHosts: tlsTrustStore.list(),
         wallpaperConfig: wallpaperManager.getConfig(),
+        wallpaperAssets,
         weatherConfig: weatherManager.getConfig()
       })
       fs.writeFileSync(targetPath, JSON.stringify(bundle, null, 2), 'utf8')
@@ -763,11 +768,17 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
       if (win && !win.isDestroyed()) {
         await effects.applyAll(win.webContents, savedSettings)
       }
+      await viewManager.applyEffects(savedSettings)
 
       const savedServices = servicesStore.save(parsedBundle.servicesConfig, { backup })
       const savedHosts = tlsTrustStore.replaceAll(parsedBundle.trustedHosts, { backup })
+      let importedWallpapers = 0
       if (parsedBundle.wallpaperConfig) {
-        wallpaperManager.replaceConfig(parsedBundle.wallpaperConfig)
+        const res = wallpaperManager.importBundledConfig(
+          parsedBundle.wallpaperConfig,
+          parsedBundle.wallpaperAssets
+        )
+        importedWallpapers = res.importedWallpapers
       }
       if (parsedBundle.weatherConfig) {
         weatherManager.replaceConfig(parsedBundle.weatherConfig)
@@ -775,14 +786,15 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
       const stats = computeServicesStats(savedServices)
 
       logger.info(
-        `Imported configuration backup from "${targetPath}" (${stats.totalServices} services, ${savedHosts.length} trusted hosts)`
+        `Imported configuration backup from "${targetPath}" (${stats.totalServices} services, ${savedHosts.length} trusted hosts, ${importedWallpapers} wallpapers)`
       )
 
       return {
         canceled: false,
         filePath: targetPath,
         importedServices: stats.totalServices,
-        importedTrustedHosts: savedHosts.length
+        importedTrustedHosts: savedHosts.length,
+        importedWallpapers
       }
     }
   )
@@ -819,6 +831,57 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
         logFilePath: logger.getLogFilePath(),
         recentLogs: logger.readRecentLines(30)
       }
+    }
+  )
+
+  registerIpcHandler<ConfigBundleFileInput, DiagnosticsExportResult>(
+    ipcMain,
+    IPC_CHANNELS.DIAGNOSTICS_EXPORT,
+    ConfigBundleFileInputSchema,
+    async (input) => {
+      requireAdmin()
+      let targetPath = isTestMode ? input?.filePath : undefined
+      if (!targetPath) {
+        const win = getMainWindow()
+        const dialogOptions = {
+          title: 'Export Diagnostics & Logs',
+          defaultPath: 'homeos-diagnostics.txt',
+          filters: [{ name: 'Text Files', extensions: ['txt', 'log'] }]
+        }
+        const picked = win
+          ? await dialog.showSaveDialog(win, dialogOptions)
+          : await dialog.showSaveDialog(dialogOptions)
+        if (picked.canceled || !picked.filePath) {
+          return { canceled: true }
+        }
+        targetPath = picked.filePath
+      }
+
+      const win = getMainWindow()
+      const mem = process.memoryUsage()
+      const toMb = (bytes: number): number => Math.round((bytes / (1024 * 1024)) * 10) / 10
+      const logs = logger.readAllLogs(2000)
+      const content = [
+        'HomeOS Diagnostics Report',
+        `Generated: ${new Date().toISOString()}`,
+        `Version: ${app.getVersion()}`,
+        `Platform: ${process.platform} / ${process.arch}`,
+        `Electron: ${process.versions.electron ?? 'unknown'}`,
+        `Chromium: ${process.versions.chrome ?? 'unknown'}`,
+        `Node: ${process.versions.node ?? 'unknown'}`,
+        `Kiosk: ${win ? win.isKiosk() : false}`,
+        `Low-Memory Mode: ${Boolean(lowMemoryMode)}`,
+        `Memory RSS: ${toMb(mem.rss)} MB (heap ${toMb(mem.heapUsed)} / ${toMb(mem.heapTotal)} MB)`,
+        `Warm Views: ${viewManager.getPoolStatus().warmServiceIds.length}`,
+        `Log File: ${logger.getLogFilePath()}`,
+        '',
+        '--- Recent Logs ---',
+        ...(logs.length > 0 ? logs : ['No log entries yet.'])
+      ].join('\n')
+
+      fs.writeFileSync(targetPath, content, 'utf8')
+      logger.info(`Exported diagnostics and logs to "${targetPath}"`)
+      return { canceled: false, filePath: targetPath }
     }
   )
 

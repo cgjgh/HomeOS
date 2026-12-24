@@ -158,6 +158,7 @@ describe('IPC admin & lock enforcement', () => {
 
     const mockViewManager = {
       setMaxWarmViews: vi.fn(),
+      applyEffects: vi.fn(async () => undefined),
       showView: vi.fn(),
       hideAll: vi.fn(() => ({
         maxWarmViews: 4,
@@ -198,7 +199,9 @@ describe('IPC admin & lock enforcement', () => {
       deleteLocalImage: vi.fn(() => ({})),
       refreshOnline: vi.fn(() => ({})),
       getConfig: vi.fn(() => ({})),
-      replaceConfig: vi.fn()
+      replaceConfig: vi.fn(),
+      exportLocalAssets: vi.fn(() => []),
+      importBundledConfig: vi.fn(() => ({ state: {}, importedWallpapers: 0 }))
     }
 
     const mockWeather = {
@@ -230,7 +233,8 @@ describe('IPC admin & lock enforcement', () => {
         error: vi.fn(),
         debug: vi.fn(),
         getLogFilePath: () => path.join(tempDir, 'homeos.log'),
-        readRecentLines: () => []
+        readRecentLines: () => [],
+        readAllLogs: () => []
       } as never,
       isTestMode: true,
       getMainWindow: () => null as unknown as BrowserWindow,
@@ -266,6 +270,7 @@ describe('IPC admin & lock enforcement', () => {
       [IPC_CHANNELS.VIEWS_CLEAR_SESSION, { serviceId: 'plex' }],
       [IPC_CHANNELS.UPDATER_INSTALL, undefined],
       [IPC_CHANNELS.NETWORK_LIST_INTERFACES, undefined],
+      [IPC_CHANNELS.DIAGNOSTICS_EXPORT, { filePath: path.join(tempDir, 'diag.txt') }],
       [IPC_CHANNELS.APP_QUIT, undefined]
     ] as const) {
       const res = await fakeIpc.invoke(channel, payload)
@@ -280,6 +285,10 @@ describe('IPC admin & lock enforcement', () => {
       sidebarCollapsed: true
     })
     expect(sidebarRes.ok).toBe(true)
+    const autoBrightnessRes = await fakeIpc.invoke(IPC_CHANNELS.SETTINGS_UPDATE, {
+      autoBrightness: true
+    })
+    expect(autoBrightnessRes.ok).toBe(true)
 
     // Verify password -> privileged IPC succeeds
     const verifyRes = await fakeIpc.invoke(IPC_CHANNELS.LOCK_VERIFY_PASSWORD, { password: '2468' })
@@ -306,6 +315,7 @@ describe('IPC admin & lock enforcement', () => {
 
     for (const [channel, payload] of [
       [IPC_CHANNELS.SETTINGS_UPDATE, { theme: 'light' }],
+      [IPC_CHANNELS.SETTINGS_UPDATE, { autoBrightness: false }],
       [IPC_CHANNELS.SYSTEM_GET_STATS, undefined],
       [IPC_CHANNELS.HARDWARE_SET_BRIGHTNESS, { percent: 50 }],
       [IPC_CHANNELS.VIEWS_NAVIGATE_ACTION, { serviceId: 'plex', action: 'reload' }]

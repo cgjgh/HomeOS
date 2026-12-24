@@ -202,4 +202,61 @@ describe('WallpaperManager', () => {
     await vi.advanceTimersByTimeAsync(10 * 60 * 1000)
     expect(fetchMock).toHaveBeenCalledTimes(2)
   })
+
+  it('exports local assets and restores valid bundled wallpapers while rejecting unsafe or invalid entries', () => {
+    const srcDir = path.join(tmpDir, 'src')
+    const dstDir = path.join(tmpDir, 'dst')
+    fs.mkdirSync(srcDir, { recursive: true })
+    fs.mkdirSync(dstDir, { recursive: true })
+
+    const srcPng = path.join(srcDir, 'sample.png')
+    fs.writeFileSync(srcPng, PNG_BYTES)
+
+    const srcManager = createWallpaperManager(srcDir, { isTestMode: true })
+    srcManager.load()
+    const imported = srcManager.importLocalImage(srcPng, 'homescreen')
+    const config = srcManager.getConfig()
+    const assets = srcManager.exportLocalAssets()
+
+    expect(assets).toHaveLength(1)
+    expect(assets[0].fileName).toBe(imported.entry.fileName)
+
+    const dstManager = createWallpaperManager(dstDir, { isTestMode: true })
+    dstManager.load()
+    const restored = dstManager.importBundledConfig(
+      {
+        ...config,
+        library: [
+          ...config.library,
+          {
+            id: 'missing-entry',
+            name: 'Missing',
+            fileName: 'missing.png',
+            mimeType: 'image/png',
+            sizeBytes: 10,
+            addedAt: new Date().toISOString()
+          }
+        ]
+      },
+      [
+        ...assets,
+        {
+          fileName: '../escape.png',
+          mimeType: 'image/png',
+          dataBase64: PNG_BYTES.toString('base64')
+        },
+        {
+          fileName: 'not-an-image.png',
+          mimeType: 'image/png',
+          dataBase64: Buffer.from('hello world').toString('base64')
+        }
+      ]
+    )
+
+    expect(restored.importedWallpapers).toBe(1)
+    expect(restored.state.library).toHaveLength(1)
+    expect(restored.state.homescreen.resolvedUrl).toContain(imported.entry.fileName)
+    expect(fs.existsSync(path.join(dstDir, 'escape.png'))).toBe(false)
+    expect(fs.existsSync(path.join(dstDir, 'wallpapers', 'not-an-image.png'))).toBe(false)
+  })
 })

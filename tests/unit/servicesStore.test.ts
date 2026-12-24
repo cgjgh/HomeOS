@@ -44,7 +44,10 @@ describe('servicesStore', () => {
               description: 'Main PLC',
               pinned: true,
               zoomFactor: 1,
-              refreshIntervalSec: 0
+              refreshIntervalSec: 0,
+              restrictToOrigin: false,
+              healthCheck: true,
+              healthUrl: ''
             }
           ]
         }

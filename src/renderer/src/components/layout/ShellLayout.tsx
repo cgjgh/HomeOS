@@ -1,6 +1,11 @@
 import { useEffect, useRef } from 'react'
 import { Icon } from '@iconify/react'
-import { classifyInputType, findEditableTarget } from '@shared/inputEngine'
+import {
+  classifyInputType,
+  findEditableTarget,
+  findEditableTargetFromEvent,
+  getDeepActiveElement
+} from '@shared/inputEngine'
 import { cn } from '@/lib/cn'
 import { findServiceById } from '@/lib/servicesFilter'
 import { useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts'
@@ -56,6 +61,7 @@ export function ShellLayout(): React.JSX.Element {
 
   const servicesConfig = useServicesStore((s) => s.config)
   const activeServiceId = useServicesStore((s) => s.activeServiceId)
+  const checkHealth = useServicesStore((s) => s.checkHealth)
   const servicesError = useServicesStore((s) => s.error)
   const clearServicesError = useServicesStore((s) => s.clearError)
 
@@ -108,6 +114,16 @@ export function ShellLayout(): React.JSX.Element {
     return () => window.clearInterval(timer)
   }, [isLocked, fetchStats])
 
+  // Poll service health at shell level so Sidebar status dots stay fresh even inside a service view
+  useEffect(() => {
+    if (!settings.enableHealthChecks || isLocked || servicesConfig.groups.length === 0) return
+    void checkHealth()
+    const timer = window.setInterval(() => {
+      void checkHealth()
+    }, 30_000)
+    return () => window.clearInterval(timer)
+  }, [settings.enableHealthChecks, isLocked, servicesConfig.groups.length, checkHealth])
+
   // Close open dialogs when the screen locks
   useEffect(() => {
     if (isLocked && (activeDialog !== null || hasPendingAdminGate)) {
@@ -156,14 +172,14 @@ export function ShellLayout(): React.JSX.Element {
         if (!useAppStore.getState().settings.keyboardAutoHideOnBlur) return
         const kb = useKeyboardStore.getState()
         if (!kb.visible || kb.targetMode !== 'shell') return
-        const active = document.activeElement
+        const active = getDeepActiveElement(document)
         if (findEditableTarget(active) || isKeyboardControl(active)) return
         kb.hide()
       }, 50)
     }
 
     const handleFocusIn = (event: FocusEvent): void => {
-      const target = findEditableTarget(event.target)
+      const target = findEditableTargetFromEvent(event)
       if (!target) return
       clearBlurTimer()
       pendingBlurHide = false
@@ -178,7 +194,7 @@ export function ShellLayout(): React.JSX.Element {
     }
 
     const handleFocusOut = (event: FocusEvent): void => {
-      if (!findEditableTarget(event.target) && !isKeyboardControl(event.target)) return
+      if (!findEditableTargetFromEvent(event) && !isKeyboardControl(event.target)) return
       if (!useAppStore.getState().settings.keyboardAutoHideOnBlur) return
       if (isKeyboardControl(event.relatedTarget)) return
 
@@ -228,11 +244,12 @@ export function ShellLayout(): React.JSX.Element {
   useEffect(() => {
     if (!useAppStore.getState().settings.keyboardAutoHideOnBlur) return
     const kb = useKeyboardStore.getState()
+    const active = getDeepActiveElement(document)
     if (
       kb.visible &&
       kb.targetMode === 'shell' &&
-      !findEditableTarget(document.activeElement) &&
-      !isKeyboardControl(document.activeElement)
+      !findEditableTarget(active) &&
+      !isKeyboardControl(active)
     ) {
       kb.hide()
     }

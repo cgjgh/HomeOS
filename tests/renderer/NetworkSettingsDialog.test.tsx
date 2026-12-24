@@ -61,7 +61,8 @@ describe('NetworkSettingsDialog', () => {
         iface: 'wlan0',
         ssid: 'LabNet',
         password: 'secret123',
-        isHidden: false
+        isHidden: false,
+        security: 'WPA2'
       })
     })
     expect(await within(dialog).findByTestId('network-wifi-status')).toHaveTextContent('Connected to "LabNet"')

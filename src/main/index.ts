@@ -161,7 +161,16 @@ weatherManager.load()
 const viewManager = new ViewManager({
   maxWarmViews: runtimeProfile.effectiveMaxWarmViews,
   tlsTrustStore,
-  createView: createElectronViewFactory(() => mainWindow),
+  initialEffects: {
+    showCursor: bootSettings.showCursor,
+    reducedMotion: bootSettings.reducedMotion
+  },
+  createView: createElectronViewFactory(
+    () => mainWindow,
+    (level, message) => {
+      logger[level](message)
+    }
+  ),
   onStateChanged: (state) => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send(IPC_CHANNELS.VIEWS_STATE_CHANGED, state)

@@ -150,14 +150,17 @@ export async function checkServicesHealth(
   options: CheckServicesHealthOptions = {}
 ): Promise<ServiceHealthMap> {
   const concurrency = Math.max(1, Math.min(12, options.concurrency ?? 6))
-  const services = config.groups.flatMap((group) => group.services)
+  const services = config.groups
+    .flatMap((group) => group.services)
+    .filter((service) => service.healthCheck !== false)
   const results: ServiceHealthMap = {}
 
   let index = 0
   const worker = async (): Promise<void> => {
     while (index < services.length) {
       const current = services[index++]
-      results[current.id] = await probeServiceUrl(current.url, options)
+      const targetUrl = current.healthUrl?.trim() || current.url
+      results[current.id] = await probeServiceUrl(targetUrl, options)
     }
   }
 

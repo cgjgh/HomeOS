@@ -5,6 +5,7 @@ import { useAppStore } from '@/stores/useAppStore'
 import { useServicesStore } from '@/stores/useServicesStore'
 import { useUpdaterStore, type UpdaterStoreState } from '@/stores/useUpdaterStore'
 import { useViewStore } from '@/stores/useViewStore'
+import { useWallpaperStore } from '@/stores/useWallpaperStore'
 import { useWeatherStore } from '@/stores/useWeatherStore'
 import {
   Button,
@@ -358,10 +359,11 @@ export function DataPanel({ ctx }: PanelProps): React.JSX.Element {
   const initializeApp = useAppStore((s) => s.initialize)
   const loadServices = useServicesStore((s) => s.loadServices)
   const loadTrustedHosts = useViewStore((s) => s.loadTrustedHosts)
+  const loadWallpaperState = useWallpaperStore((s) => s.loadState)
   const loadWeatherState = useWeatherStore((s) => s.loadState)
   const apply = useApplySetting(ctx.setStatus)
 
-  const [busy, setBusy] = useState<'export' | 'import' | 'diagnostics' | null>(null)
+  const [busy, setBusy] = useState<'export' | 'import' | 'diagnostics' | 'export-logs' | null>(null)
   const [showDiagnostics, setShowDiagnostics] = useState(false)
   const [diagnostics, setDiagnostics] = useState<DiagnosticsReport | null>(null)
   const [diagnosticsError, setDiagnosticsError] = useState<string | null>(null)
@@ -399,10 +401,20 @@ export function DataPanel({ ctx }: PanelProps): React.JSX.Element {
         return
       }
       if (!res.data.canceled) {
-        await Promise.all([initializeApp(), loadServices(), loadTrustedHosts(), loadWeatherState()])
+        await Promise.all([
+          initializeApp(),
+          loadServices(),
+          loadTrustedHosts(),
+          loadWallpaperState(),
+          loadWeatherState()
+        ])
+        const wpCount = res.data.importedWallpapers ?? 0
         ctx.setStatus({
           type: 'success',
-          message: `Imported ${res.data.importedServices} services and ${res.data.importedTrustedHosts} trusted hosts.`
+          message:
+            wpCount > 0
+              ? `Imported ${res.data.importedServices} services, ${res.data.importedTrustedHosts} trusted hosts, and ${wpCount} ${wpCount === 1 ? 'wallpaper' : 'wallpapers'}.`
+              : `Imported ${res.data.importedServices} services and ${res.data.importedTrustedHosts} trusted hosts.`
         })
       }
     } finally {
@@ -420,6 +432,66 @@ export function DataPanel({ ctx }: PanelProps): React.JSX.Element {
       const res = await window.homeos?.getDiagnosticsReport()
       if (res?.ok) setDiagnostics(res.data)
       else setDiagnosticsError(res?.error.message ?? 'Diagnostics are unavailable.')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const handleCopyDiagnostics = async (): Promise<void> => {
+    ctx.setStatus(null)
+    let report = diagnostics
+    if (!report) {
+      const res = await window.homeos?.getDiagnosticsReport()
+      if (!res?.ok) {
+        ctx.setStatus({ type: 'error', message: res?.error.message ?? 'Diagnostics are unavailable.' })
+        return
+      }
+      report = res.data
+      setDiagnostics(report)
+    }
+    const text = [
+      'HomeOS Diagnostics Report',
+      `Version: ${report.appInfo.version}`,
+      `Platform: ${report.appInfo.platform} / ${report.appInfo.arch}`,
+      `Electron: ${report.electronVersion}`,
+      `Chromium: ${report.chromeVersion}`,
+      `Node: ${report.nodeVersion}`,
+      `Memory RSS: ${report.memoryUsageMb.rss} MB`,
+      `Warm Views: ${report.warmViewCount}`,
+      ...(report.lowMemoryMode !== undefined
+        ? [`Low-Memory Mode: ${report.lowMemoryMode ? 'On' : 'Off'}`]
+        : []),
+      `Log File: ${report.logFilePath}`,
+      '',
+      '--- Recent Logs ---',
+      ...(report.recentLogs.length > 0 ? report.recentLogs : ['No log entries yet.'])
+    ].join('\n')
+    try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error('Clipboard is unavailable.')
+      }
+      await navigator.clipboard.writeText(text)
+      ctx.setStatus({ type: 'success', message: 'Diagnostics copied to clipboard.' })
+    } catch (error) {
+      ctx.setStatus({
+        type: 'error',
+        message: error instanceof Error ? error.message : 'Failed to copy diagnostics.'
+      })
+    }
+  }
+
+  const handleExportLogs = async (): Promise<void> => {
+    ctx.setStatus(null)
+    setBusy('export-logs')
+    try {
+      const res = await window.homeos?.exportDiagnostics()
+      if (!res) return
+      if (!res.ok) ctx.setStatus({ type: 'error', message: res.error.message })
+      else if (!res.data.canceled)
+        ctx.setStatus({
+          type: 'success',
+          message: `Exported diagnostics and logs to ${res.data.filePath ?? 'file'}.`
+        })
     } finally {
       setBusy(null)
     }
@@ -457,6 +529,16 @@ export function DataPanel({ ctx }: PanelProps): React.JSX.Element {
             onClick={() => void handleToggleDiagnostics()}
           >
             {showDiagnostics ? 'Hide Diagnostics' : 'View Diagnostics'}
+          </Button>
+          <Button icon="lucide:copy" onClick={() => void handleCopyDiagnostics()}>
+            Copy Diagnostics
+          </Button>
+          <Button
+            icon="lucide:file-down"
+            loading={busy === 'export-logs'}
+            onClick={() => void handleExportLogs()}
+          >
+            Export Logs
           </Button>
         </SettingRow>
 
