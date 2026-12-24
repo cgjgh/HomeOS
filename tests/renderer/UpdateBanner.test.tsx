@@ -73,9 +73,10 @@ describe('UpdateBanner & AppSettings updates section', () => {
     const user = userEvent.setup()
     render(<App />)
 
-    await user.click(within(await screen.findByTestId('sidebar')).getByRole('button', { name: 'App Settings' }))
+    await user.click(within(await screen.findByTestId('sidebar')).getByRole('button', { name: 'Settings' }))
     const dialog = await screen.findByRole('dialog')
 
+    await user.click(within(dialog).getByRole('tab', { name: 'Updates' }))
     await user.click(within(dialog).getByRole('button', { name: 'Check for Updates' }))
     await waitFor(() => {
       expect(api.checkForUpdates).toHaveBeenCalledTimes(1)

@@ -10,10 +10,11 @@ import {
   type IconCategoryId,
   type IconPackFilter
 } from '@/lib/iconCatalog'
+import { Button, SegmentedControl, type SegmentOption } from './SettingsUI'
 
 const PAGE_SIZE = 60
 
-const PACK_OPTIONS: readonly { value: IconPackFilter; label: string }[] = [
+const PACK_OPTIONS: SegmentOption<IconPackFilter>[] = [
   { value: 'all', label: 'All' },
   { value: 'mdi', label: 'MDI' },
   { value: 'lucide', label: 'Lucide' }
@@ -104,14 +105,15 @@ export function IconPicker({
           {label}
         </label>
         <span
-          className={cn(
-            'flex items-center gap-1 text-[11px]',
-            trimmedInput && isValidOffline ? 'text-emerald-400' : 'text-[var(--text-muted)]'
-          )}
+          aria-live="polite"
+          className="flex items-center gap-1 text-[11px]"
+          style={{
+            color: trimmedInput && isValidOffline ? 'var(--success)' : 'var(--text-muted)'
+          }}
         >
           {trimmedInput && isValidOffline ? (
             <>
-              <Icon icon="lucide:check-circle-2" className="h-3 w-3" />
+              <Icon icon="lucide:check-circle-2" className="h-3 w-3" aria-hidden />
               Offline icon
             </>
           ) : (
@@ -121,19 +123,16 @@ export function IconPicker({
       </div>
 
       <div className="flex items-center gap-2">
-        <button
-          type="button"
-          onClick={() => setExpanded((prev) => !prev)}
-          aria-label={`${expanded ? 'Hide' : 'Browse'} icons for ${label}`}
-          aria-expanded={expanded}
-          className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-lg border transition-colors hover:border-[var(--accent)]"
+        <div
+          aria-hidden="true"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border"
           style={{
             backgroundColor: 'var(--bg-surface)',
-            borderColor: expanded ? 'var(--accent)' : 'var(--border-subtle)'
+            borderColor: 'var(--border-subtle)'
           }}
         >
           <Icon icon={normalizedValue} className="h-5 w-5" />
-        </button>
+        </div>
 
         <input
           id={id}
@@ -141,36 +140,19 @@ export function IconPicker({
           value={value}
           onChange={(e) => handleInputChange(e.target.value)}
           placeholder={placeholder}
-          className="h-10 min-w-0 flex-1 rounded-lg border px-3 text-sm outline-none focus:border-[var(--accent)]"
-          style={{
-            backgroundColor: 'var(--bg-surface)',
-            borderColor: 'var(--border-subtle)'
-          }}
+          className="settings-field min-w-0 flex-1"
         />
 
-        <button
-          type="button"
+        <Button
           data-testid={`${testIdPrefix}-toggle`}
+          variant={expanded ? 'primary' : 'secondary'}
           aria-expanded={expanded}
+          aria-controls={`${testIdPrefix}-panel`}
+          icon={expanded ? 'lucide:chevron-up' : 'lucide:layout-grid'}
           onClick={() => setExpanded((prev) => !prev)}
-          className={cn(
-            'flex h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors',
-            expanded
-              ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
-              : 'hover:bg-[var(--bg-hover)]'
-          )}
-          style={
-            !expanded
-              ? {
-                  backgroundColor: 'var(--bg-surface)',
-                  borderColor: 'var(--border-subtle)'
-                }
-              : undefined
-          }
         >
-          <Icon icon={expanded ? 'lucide:chevron-up' : 'lucide:layout-grid'} className="h-3.5 w-3.5" />
-          <span>{expanded ? 'Hide' : 'Browse'}</span>
-        </button>
+          {expanded ? 'Hide' : 'Browse'}
+        </Button>
       </div>
 
       {showQuickPresets && !expanded && (
@@ -186,35 +168,28 @@ export function IconPicker({
                 aria-pressed={selected}
                 onClick={() => handleSelectIcon(entry.name)}
                 className={cn(
-                  'flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border transition-colors',
+                  'flex h-11 w-11 cursor-pointer items-center justify-center rounded-xl border transition-colors',
                   selected
                     ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
                     : 'hover:bg-[var(--bg-hover)]'
                 )}
                 style={!selected ? { borderColor: 'var(--border-subtle)' } : undefined}
               >
-                <Icon icon={entry.name} className="h-4.5 w-4.5" />
+                <Icon icon={entry.name} className="h-5 w-5" />
               </button>
             )
           })}
-          <button
-            type="button"
-            onClick={() => setExpanded(true)}
-            className="h-9 cursor-pointer rounded-lg border px-2.5 text-[11px] font-medium hover:bg-[var(--bg-hover)]"
-            style={{
-              borderColor: 'var(--border-subtle)',
-              color: 'var(--text-muted)'
-            }}
-          >
+          <Button variant="secondary" className="text-xs" onClick={() => setExpanded(true)}>
             +{totalOfflineCount.toLocaleString()} icons
-          </button>
+          </Button>
         </div>
       )}
 
       {expanded && (
         <div
+          id={`${testIdPrefix}-panel`}
           data-testid={`${testIdPrefix}-panel`}
-          className="flex flex-col gap-2.5 rounded-xl border p-3"
+          className="flex flex-col gap-3 rounded-xl border p-3"
           style={{
             backgroundColor: 'var(--bg-surface)',
             borderColor: 'var(--border-subtle)'
@@ -227,6 +202,7 @@ export function IconPicker({
                 icon="lucide:search"
                 className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2"
                 style={{ color: 'var(--text-muted)' }}
+                aria-hidden
               />
               <input
                 type="search"
@@ -235,27 +211,24 @@ export function IconPicker({
                 value={searchQuery}
                 onChange={(e) => handleSearchChange(e.target.value)}
                 placeholder={`Search ${totalOfflineCount.toLocaleString()} icons (e.g. docker, wifi, camera)...`}
-                className="h-10 w-full rounded-lg border pr-8 pl-9 text-xs outline-none focus:border-[var(--accent)]"
-                style={{
-                  backgroundColor: 'var(--bg-elevated)',
-                  borderColor: 'var(--border-subtle)'
-                }}
+                className="settings-field pr-11 pl-9"
               />
               {searchQuery && (
                 <button
                   type="button"
                   aria-label="Clear icon search"
                   onClick={() => handleSearchChange('')}
-                  className="absolute top-1/2 right-2 flex h-6 w-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded hover:bg-[var(--bg-hover)]"
+                  className="btn btn-ghost btn-icon absolute top-0 right-0"
                 >
-                  <Icon icon="lucide:x" className="h-3.5 w-3.5" />
+                  <Icon icon="lucide:x" className="h-4 w-4" />
                 </button>
               )}
             </div>
 
             <span
               data-testid={`${testIdPrefix}-count`}
-              className="shrink-0 text-[11px] tabular-nums"
+              aria-live="polite"
+              className="shrink-0 text-xs tabular-nums"
               style={{ color: 'var(--text-muted)' }}
             >
               {searchResult.total.toLocaleString()}{' '}
@@ -265,7 +238,7 @@ export function IconPicker({
 
           {/* Categories + Pack filter */}
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap gap-1">
+            <div className="flex flex-wrap gap-1.5">
               {ICON_CATEGORIES.map((cat) => {
                 const active = !searchQuery.trim() && category === cat.id
                 return (
@@ -275,7 +248,7 @@ export function IconPicker({
                     aria-pressed={active}
                     onClick={() => handleCategoryChange(cat.id)}
                     className={cn(
-                      'h-8 cursor-pointer rounded-lg border px-2.5 text-[11px] font-medium transition-colors',
+                      'min-h-11 cursor-pointer rounded-xl border px-3 text-xs font-medium transition-colors',
                       active
                         ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
                         : 'hover:bg-[var(--bg-hover)]'
@@ -288,33 +261,13 @@ export function IconPicker({
               })}
             </div>
 
-            <div
-              role="group"
-              aria-label="Icon pack filter"
-              className="flex rounded-lg border p-0.5"
-              style={{
-                backgroundColor: 'var(--bg-elevated)',
-                borderColor: 'var(--border-subtle)'
-              }}
-            >
-              {PACK_OPTIONS.map((option) => {
-                const active = pack === option.value
-                return (
-                  <button
-                    key={option.value}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => handlePackChange(option.value)}
-                    className={cn(
-                      'h-7 cursor-pointer rounded-md px-2 text-[11px] font-medium transition-colors',
-                      active ? 'bg-[var(--accent)] text-white' : 'hover:bg-[var(--bg-hover)]'
-                    )}
-                  >
-                    {option.label}
-                  </button>
-                )
-              })}
-            </div>
+            <SegmentedControl
+              ariaLabel="Icon pack filter"
+              options={PACK_OPTIONS}
+              value={pack}
+              onChange={handlePackChange}
+              className="shrink-0"
+            />
           </div>
 
           {/* Results Grid */}
@@ -328,7 +281,7 @@ export function IconPicker({
           ) : (
             <div
               data-testid={`${testIdPrefix}-grid`}
-              className="grid max-h-56 grid-cols-3 gap-1.5 overflow-y-auto pr-0.5 sm:grid-cols-5"
+              className="grid max-h-60 grid-cols-3 gap-2 overflow-y-auto pr-0.5 sm:grid-cols-4 md:grid-cols-5"
             >
               {searchResult.items.map((entry) => {
                 const selected = normalizedValue === entry.name
@@ -341,7 +294,7 @@ export function IconPicker({
                     aria-pressed={selected}
                     onClick={() => handleSelectIcon(entry.name)}
                     className={cn(
-                      'flex min-h-14 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border px-1.5 py-2 text-center transition-colors',
+                      'flex min-h-[60px] cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border px-1.5 py-2 text-center transition-colors',
                       selected
                         ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
                         : 'hover:bg-[var(--bg-hover)]'
@@ -370,15 +323,14 @@ export function IconPicker({
           )}
 
           {remaining > 0 && (
-            <button
-              type="button"
+            <Button
+              variant="secondary"
               data-testid={`${testIdPrefix}-show-more`}
               onClick={() => setLimit((prev) => prev + PAGE_SIZE)}
-              className="h-9 cursor-pointer rounded-lg border text-xs font-medium hover:bg-[var(--bg-hover)]"
-              style={{ borderColor: 'var(--border-subtle)' }}
+              className="w-full"
             >
               Show more ({remaining.toLocaleString()} remaining)
-            </button>
+            </Button>
           )}
         </div>
       )}

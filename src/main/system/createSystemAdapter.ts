@@ -1,4 +1,5 @@
 import type {
+  AmbientLightState,
   BlankScreenResult,
   HardwareControlsState,
   PowerAction,
@@ -38,9 +39,13 @@ class UnsupportedSystemAdapter implements SystemAdapter {
   public async getHardwareState(): Promise<HardwareControlsState> {
     return {
       brightness: { supported: false, percent: null },
+      ambientLight: { supported: false, lux: null },
       volume: { supported: false, percent: null, muted: false },
       blankSupported: false
     }
+  }
+  public async readAmbientLight(): Promise<AmbientLightState> {
+    return { supported: false, lux: null }
   }
   public async setBrightness(): Promise<HardwareControlsState> {
     return this.getHardwareState()

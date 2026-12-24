@@ -1,0 +1,29 @@
+[Unit]
+Description=HomeOS Wayland Kiosk Dashboard (labwc, rotation-capable)
+After=network-online.target NetworkManager.service systemd-logind.service systemd-user-sessions.service
+Wants=network-online.target
+Conflicts=getty@tty7.service homeos-kiosk.service
+
+[Service]
+Type=simple
+User=homeos
+Group=homeos
+# PAMName opens a logind session so the kiosk user gets seat/DRM access and /run/user/<uid>
+PAMName=login
+TTYPath=/dev/tty7
+TTYReset=yes
+TTYVHangup=yes
+UtmpIdentifier=tty7
+StandardInput=tty
+StandardOutput=journal
+StandardError=journal
+Environment=XDG_RUNTIME_DIR=/run/user/%U
+Environment=XDG_SESSION_TYPE=wayland
+Environment=ELECTRON_OZONE_PLATFORM_HINT=wayland
+EnvironmentFile=-/etc/homeos/kiosk.env
+ExecStart=/usr/local/bin/homeos-kiosk-session
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=graphical.target

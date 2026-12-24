@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'react'
-import * as Dialog from '@radix-ui/react-dialog'
-import * as Switch from '@radix-ui/react-switch'
 import { Icon } from '@iconify/react'
 import { WALLPAPER_PRESETS } from '@shared/wallpaperPresets'
 import {
   getEffectiveWallpaperSlot,
   validateCustomWallpaperUrl,
+  type LocalWallpaperView,
   type OnlineWallpaperProvider,
   type WallpaperFit,
   type WallpaperMode,
@@ -14,12 +13,38 @@ import {
 } from '@shared/wallpaperSchemas'
 import { cn } from '@/lib/cn'
 import { useAppStore } from '@/stores/useAppStore'
-import { useKeyboardStore } from '@/stores/useKeyboardStore'
 import { useWallpaperStore } from '@/stores/useWallpaperStore'
 import { WallpaperLayer } from '@/components/layout/WallpaperLayer'
-import { VirtualKeyboard } from '@/components/keyboard/VirtualKeyboard'
+import {
+  Button,
+  Field,
+  RangeSlider,
+  SegmentedControl,
+  SettingSwitchRow,
+  SettingsDialogShell,
+  SettingsSection,
+  StatusBanner,
+  TabPanel,
+  Tabs,
+  fieldA11y,
+  useConfirm,
+  type SegmentOption,
+  type StatusMessage
+} from './SettingsUI'
 
-const MODE_OPTIONS: Array<{ value: WallpaperMode; label: string; icon: string }> = [
+// Instant-apply dialog: every control writes straight to the wallpaper store.
+
+type Slot = ReturnType<typeof useWallpaperStore.getState>['homescreen']
+type UpdateSlot = ReturnType<typeof useWallpaperStore.getState>['updateSlot']
+
+const ID_PREFIX = 'wallpaper'
+
+const TARGET_TABS: Array<{ id: WallpaperTarget; label: string; icon: string }> = [
+  { id: 'homescreen', label: 'Homescreen', icon: 'lucide:layout-grid' },
+  { id: 'lockscreen', label: 'Lockscreen', icon: 'lucide:lock' }
+]
+
+const MODE_OPTIONS: SegmentOption<WallpaperMode>[] = [
   { value: 'none', label: 'None', icon: 'lucide:ban' },
   { value: 'preset', label: 'Presets', icon: 'lucide:palette' },
   { value: 'local', label: 'My Images', icon: 'lucide:image' },
@@ -46,7 +71,7 @@ const REFRESH_OPTIONS: Array<{ value: WallpaperRefreshInterval; label: string }>
   { value: '24h', label: 'Daily (24 hours)' }
 ]
 
-const FIT_OPTIONS: Array<{ value: WallpaperFit; label: string }> = [
+const FIT_OPTIONS: SegmentOption<WallpaperFit>[] = [
   { value: 'cover', label: 'Cover' },
   { value: 'contain', label: 'Contain' },
   { value: 'fill', label: 'Fill' }
@@ -64,10 +89,13 @@ function formatLastUpdated(iso: string | null): string {
   })}`
 }
 
+// ---------------------------------------------------------------------------
+// Dialog
+// ---------------------------------------------------------------------------
+
 export function WallpaperDialog(): React.JSX.Element {
   const activeDialog = useAppStore((s) => s.activeDialog)
   const closeDialog = useAppStore((s) => s.closeDialog)
-  const kbVisible = useKeyboardStore((s) => s.visible)
 
   const homescreen = useWallpaperStore((s) => s.homescreen)
   const lockscreen = useWallpaperStore((s) => s.lockscreen)
@@ -79,25 +107,40 @@ export function WallpaperDialog(): React.JSX.Element {
   const deleteImage = useWallpaperStore((s) => s.deleteImage)
   const refreshOnline = useWallpaperStore((s) => s.refreshOnline)
 
+  const { confirm, confirmDialog } = useConfirm()
+
   const [activeTab, setActiveTab] = useState<WallpaperTarget>('homescreen')
   const [customUrlDraft, setCustomUrlDraft] = useState('')
   const [urlError, setUrlError] = useState<string | null>(null)
-  const [statusMessage, setStatusMessage] = useState<string | null>(null)
+  const [status, setStatus] = useState<StatusMessage>(null)
+  const [uploading, setUploading] = useState(false)
+  const [deletingId, setDeletingId] = useState<string | null>(null)
 
   const open = activeDialog === 'wallpaper-settings'
   const rawSlot = activeTab === 'homescreen' ? homescreen : lockscreen
   const effectiveSlot = getEffectiveWallpaperSlot({ homescreen, lockscreen }, activeTab)
   const isMirroredLockscreen = activeTab === 'lockscreen' && lockscreen.sameAsHomescreen
 
+  // Reset transient UI when switching screens or (re)opening the dialog.
+  useEffect(() => {
+    setUrlError(null)
+    setStatus(null)
+  }, [activeTab, open])
+
+  // Keep the URL draft in sync with the persisted value without wiping status messages.
   useEffect(() => {
     setCustomUrlDraft(rawSlot.customUrl)
-    setUrlError(null)
-    setStatusMessage(null)
   }, [activeTab, open, rawSlot.customUrl])
 
+  /** Start of every user action: clear stale feedback so errors never linger. */
+  const beginAction = (): void => {
+    setStatus(null)
+    if (wallpaperError) clearWallpaperError()
+  }
+
   const handleSelectMode = async (mode: WallpaperMode): Promise<void> => {
+    beginAction()
     setUrlError(null)
-    setStatusMessage(null)
     if (mode === 'preset') {
       const nextPreset = rawSlot.presetId ?? WALLPAPER_PRESETS[0].id
       await updateSlot({ target: activeTab, mode: 'preset', presetId: nextPreset })
@@ -119,21 +162,17 @@ export function WallpaperDialog(): React.JSX.Element {
   }
 
   const handleSelectProvider = async (provider: OnlineWallpaperProvider): Promise<void> => {
+    beginAction()
     setUrlError(null)
-    setStatusMessage(null)
     const changed = provider !== rawSlot.onlineProvider
-    const ok = await updateSlot({
-      target: activeTab,
-      mode: 'online',
-      onlineProvider: provider
-    })
+    const ok = await updateSlot({ target: activeTab, mode: 'online', onlineProvider: provider })
     if (ok && provider !== 'custom-url' && (changed || !rawSlot.cachedFileName)) {
       await refreshOnline(activeTab)
     }
   }
 
   const handleApplyCustomUrl = async (): Promise<void> => {
-    setStatusMessage(null)
+    beginAction()
     const validation = validateCustomWallpaperUrl(customUrlDraft)
     if (!validation.valid || !validation.normalizedUrl) {
       setUrlError(validation.error ?? 'Invalid URL.')
@@ -146,28 +185,59 @@ export function WallpaperDialog(): React.JSX.Element {
       onlineProvider: 'custom-url',
       customUrl: validation.normalizedUrl
     })
-    if (ok) {
-      const fetched = await refreshOnline(activeTab)
-      if (fetched) {
-        setStatusMessage('Online wallpaper updated.')
-      }
+    if (ok && (await refreshOnline(activeTab))) {
+      setStatus({ type: 'success', message: 'Online wallpaper updated.' })
     }
   }
 
   const handleUpdateNow = async (): Promise<void> => {
-    setStatusMessage(null)
     if (rawSlot.onlineProvider === 'custom-url') {
       await handleApplyCustomUrl()
       return
     }
-    const ok = await refreshOnline(activeTab)
-    if (ok) {
-      setStatusMessage('Online wallpaper updated.')
+    beginAction()
+    if (await refreshOnline(activeTab)) {
+      setStatus({ type: 'success', message: 'Online wallpaper updated.' })
+    }
+  }
+
+  const handleUpload = async (): Promise<void> => {
+    beginAction()
+    setUploading(true)
+    try {
+      if (await importImage(activeTab)) {
+        setStatus({ type: 'success', message: 'Image added and applied.' })
+      }
+    } finally {
+      setUploading(false)
+    }
+  }
+
+  const handleDelete = async (item: LocalWallpaperView): Promise<void> => {
+    beginAction()
+    const inUse = homescreen.localId === item.id || lockscreen.localId === item.id
+    const confirmed = await confirm({
+      title: 'Delete image?',
+      message: inUse
+        ? `"${item.name}" is currently in use. Deleting it removes it from your library and the affected screen will fall back to no wallpaper.`
+        : `"${item.name}" will be permanently removed from your library.`,
+      confirmLabel: 'Delete Image',
+      tone: 'danger'
+    })
+    if (!confirmed) return
+    setDeletingId(item.id)
+    try {
+      if (await deleteImage(item.id)) {
+        setStatus({ type: 'success', message: `Deleted "${item.name}".` })
+      }
+    } finally {
+      setDeletingId(null)
     }
   }
 
   const handleApplyToBoth = async (): Promise<void> => {
-    const source = activeTab === 'homescreen' ? homescreen : lockscreen
+    beginAction()
+    const source = rawSlot
     const other: WallpaperTarget = activeTab === 'homescreen' ? 'lockscreen' : 'homescreen'
     const ok = await updateSlot({
       target: other,
@@ -186,614 +256,563 @@ export function WallpaperDialog(): React.JSX.Element {
       if (other === 'homescreen' && source.mode === 'online' && source.onlineProvider !== 'custom-url') {
         await refreshOnline('homescreen')
       }
-      setStatusMessage(`Applied ${activeTab} wallpaper to both screens.`)
+      setStatus({
+        type: 'success',
+        message: `Applied ${activeTab === 'homescreen' ? 'Homescreen' : 'Lockscreen'} wallpaper to both screens.`
+      })
     }
   }
 
+  const banner: StatusMessage = wallpaperError ? { type: 'error', message: wallpaperError } : status
+  const dismissBanner = (): void => {
+    if (wallpaperError) clearWallpaperError()
+    setStatus(null)
+  }
+
   return (
-    <Dialog.Root
-      open={open}
-      onOpenChange={(nextOpen) => {
-        if (!nextOpen) {
-          clearWallpaperError()
-          closeDialog()
-        }
+    <SettingsDialogShell
+      dialogId="wallpaper-settings"
+      title="Wallpaper & Backgrounds"
+      description="Changes apply instantly to the selected screen."
+      icon="lucide:image"
+      closeLabel="Close wallpaper settings"
+      testId="wallpaper-dialog"
+      size="lg"
+      withKeyboard
+      onBeforeClose={() => {
+        clearWallpaperError()
+        return true
       }}
+      footer={
+        <>
+          <Button icon="lucide:copy" onClick={() => void handleApplyToBoth()} className="mr-auto">
+            Apply to Both Screens
+          </Button>
+          <Button
+            variant="primary"
+            onClick={() => {
+              clearWallpaperError()
+              closeDialog()
+            }}
+          >
+            Done
+          </Button>
+        </>
+      }
     >
-      <Dialog.Portal>
-        <Dialog.Overlay className="app-no-drag fixed inset-0 z-40 bg-black/60 backdrop-blur-xs" />
-        <Dialog.Content
-          data-testid="wallpaper-dialog"
-          onPointerDownOutside={(e) => {
-            if (e.target instanceof Element && e.target.closest('[data-testid="virtual-keyboard"]')) {
-              e.preventDefault()
-            }
-          }}
-          onInteractOutside={(e) => {
-            if (e.target instanceof Element && e.target.closest('[data-testid="virtual-keyboard"]')) {
-              e.preventDefault()
-            }
-          }}
-          className={cn(
-            'app-no-drag fixed left-1/2 z-50 flex w-[min(94vw,760px)] -translate-x-1/2 flex-col overflow-hidden rounded-2xl border shadow-2xl outline-none',
-            kbVisible
-              ? 'top-3 max-h-[calc(100vh-300px)]'
-              : 'top-1/2 max-h-[90vh] -translate-y-1/2'
-          )}
-          style={{
-            backgroundColor: 'var(--bg-surface)',
-            borderColor: 'var(--border-subtle)',
-            color: 'var(--text-primary)'
-          }}
-        >
-          <div
-            className="flex items-center justify-between border-b px-6 py-4"
-            style={{ borderColor: 'var(--border-subtle)' }}
-          >
-            <div className="flex items-center gap-2.5">
-              <Icon icon="lucide:image" className="h-5 w-5" style={{ color: 'var(--accent)' }} />
-              <Dialog.Title className="text-lg font-semibold">Wallpaper & Backgrounds</Dialog.Title>
-            </div>
-            <Dialog.Close asChild>
-              <button
-                type="button"
-                aria-label="Close wallpaper settings"
-                className="touch-target flex cursor-pointer items-center justify-center rounded-lg hover:bg-[var(--bg-hover)]"
-              >
-                <Icon icon="lucide:x" className="h-5 w-5" />
-              </button>
-            </Dialog.Close>
-          </div>
+      {/* 1. Target screen */}
+      <Tabs
+        tabs={TARGET_TABS}
+        value={activeTab}
+        onChange={setActiveTab}
+        idPrefix={ID_PREFIX}
+        ariaLabel="Wallpaper target screen"
+        className="settings-card p-1 [&>[role=tab]]:flex-1 [&>[role=tab]]:justify-center"
+      />
 
-          <div className="flex flex-col gap-5 overflow-y-auto p-6">
-            {/* Target tabs */}
-            <div
-              role="tablist"
-              aria-label="Wallpaper target screen"
-              className="grid grid-cols-2 gap-2 rounded-xl border p-1"
-              style={{
-                backgroundColor: 'var(--bg-elevated)',
-                borderColor: 'var(--border-subtle)'
-              }}
-            >
-              {(['homescreen', 'lockscreen'] as const).map((tab) => {
-                const selected = activeTab === tab
-                return (
-                  <button
-                    key={tab}
-                    type="button"
-                    role="tab"
-                    aria-selected={selected}
-                    onClick={() => setActiveTab(tab)}
-                    className={cn(
-                      'touch-target flex cursor-pointer items-center justify-center gap-2 rounded-lg text-sm font-semibold transition-colors',
-                      selected
-                        ? 'bg-[var(--accent)] text-white'
-                        : 'hover:bg-[var(--bg-hover)]'
-                    )}
-                  >
-                    <Icon
-                      icon={tab === 'homescreen' ? 'lucide:layout-grid' : 'lucide:lock'}
-                      className="h-4 w-4"
-                    />
-                    {tab === 'homescreen' ? 'Homescreen' : 'Lockscreen'}
-                  </button>
-                )
-              })}
-            </div>
+      <TabPanel idPrefix={ID_PREFIX} tabId={activeTab} className="flex flex-col gap-6">
+        <WallpaperPreview target={activeTab} slot={effectiveSlot} />
 
-            {/* Live mini preview */}
-            <div
-              className="relative h-36 w-full overflow-hidden rounded-2xl border"
-              style={{
-                borderColor: 'var(--border-subtle)',
-                backgroundColor: 'var(--bg-app)'
-              }}
-            >
-              <WallpaperLayer
-                slot={effectiveSlot}
-                effectiveTheme="dark"
-                testId="wallpaper-preview"
-                showAttribution
-              />
-              {activeTab === 'homescreen' ? (
-                <div className="relative z-10 flex h-full flex-col justify-between p-3">
-                  <div className="flex items-center justify-between rounded-lg bg-zinc-900/55 px-3 py-1.5 text-[11px] font-medium text-white backdrop-blur-md">
-                    <span>HomeOS</span>
-                    <span>Dashboard Preview</span>
-                  </div>
-                  <div className="grid grid-cols-3 gap-2">
-                    <div className="h-12 rounded-xl border border-white/15 bg-zinc-900/55 backdrop-blur-md" />
-                    <div className="h-12 rounded-xl border border-white/15 bg-zinc-900/55 backdrop-blur-md" />
-                    <div className="h-12 rounded-xl border border-white/15 bg-zinc-900/55 backdrop-blur-md" />
-                  </div>
-                </div>
-              ) : (
-                <div className="relative z-10 flex h-full items-center justify-center">
-                  <div className="flex flex-col items-center rounded-2xl border border-white/15 bg-zinc-900/60 px-6 py-3 text-white backdrop-blur-md">
-                    <div className="text-2xl font-bold tabular-nums">09:41</div>
-                    <div className="mt-0.5 flex items-center gap-1 text-[11px] text-zinc-200/80">
-                      <Icon icon="lucide:lock" className="h-3 w-3" />
-                      Lockscreen Preview
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
+        <StatusBanner status={banner} onDismiss={dismissBanner} testId="wallpaper-status" />
 
-            {activeTab === 'lockscreen' && (
-              <div
-                className="flex items-center justify-between gap-4 rounded-xl border px-4 py-3"
-                style={{
-                  backgroundColor: 'var(--bg-elevated)',
-                  borderColor: 'var(--border-subtle)'
+        {activeTab === 'lockscreen' && (
+          <SettingSwitchRow
+            id="wallpaper-same-as-homescreen"
+            label="Use Same Wallpaper as Homescreen"
+            description="Mirror the homescreen image while keeping independent dim and blur controls."
+            checked={lockscreen.sameAsHomescreen}
+            onCheckedChange={(checked) => {
+              beginAction()
+              void updateSlot({ target: 'lockscreen', sameAsHomescreen: checked })
+            }}
+          />
+        )}
+
+        {/* 2. Source */}
+        {!isMirroredLockscreen && (
+          <SettingsSection title="Background Source">
+            <SegmentedControl
+              options={MODE_OPTIONS}
+              value={rawSlot.mode}
+              onChange={(mode) => void handleSelectMode(mode)}
+              ariaLabel="Background source"
+              className="grid-cols-2! sm:grid-cols-4!"
+            />
+
+            {rawSlot.mode === 'preset' && (
+              <PresetGrid
+                selectedId={rawSlot.presetId}
+                onSelect={(presetId) => {
+                  beginAction()
+                  void updateSlot({ target: activeTab, mode: 'preset', presetId })
                 }}
-              >
-                <div>
-                  <label
-                    htmlFor="wallpaper-same-as-homescreen"
-                    className="block cursor-pointer text-sm font-medium"
-                  >
-                    Use Same Wallpaper as Homescreen
-                  </label>
-                  <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                    Mirror the homescreen image while keeping independent dim and blur controls.
-                  </p>
-                </div>
-                <Switch.Root
-                  id="wallpaper-same-as-homescreen"
-                  checked={lockscreen.sameAsHomescreen}
-                  onCheckedChange={(checked) =>
-                    void updateSlot({ target: 'lockscreen', sameAsHomescreen: checked })
-                  }
-                  className="relative h-7 w-12 shrink-0 cursor-pointer rounded-full border border-transparent transition-colors data-[state=checked]:bg-[var(--accent)] data-[state=unchecked]:bg-zinc-600"
-                >
-                  <Switch.Thumb className="block h-5.5 w-5.5 translate-x-0.5 rounded-full bg-white shadow transition-transform data-[state=checked]:translate-x-[22px]" />
-                </Switch.Root>
-              </div>
+              />
             )}
 
-            {!isMirroredLockscreen && (
-              <>
-                {/* Source mode selector */}
-                <section className="flex flex-col gap-2.5">
-                  <h3
-                    className="text-xs font-semibold tracking-wider uppercase"
-                    style={{ color: 'var(--text-muted)' }}
-                  >
-                    Background Source
-                  </h3>
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                    {MODE_OPTIONS.map((opt) => {
-                      const active = rawSlot.mode === opt.value
-                      return (
-                        <button
-                          key={opt.value}
-                          type="button"
-                          aria-pressed={active}
-                          onClick={() => void handleSelectMode(opt.value)}
-                          className={cn(
-                            'touch-target flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors',
-                            active
-                              ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
-                              : 'hover:bg-[var(--bg-hover)]'
-                          )}
-                          style={!active ? { borderColor: 'var(--border-subtle)' } : undefined}
-                        >
-                          <Icon icon={opt.icon} className="h-4 w-4" />
-                          {opt.label}
-                        </button>
-                      )
-                    })}
-                  </div>
-                </section>
-
-                {/* Presets gallery */}
-                {rawSlot.mode === 'preset' && (
-                  <section className="grid grid-cols-2 gap-3 sm:grid-cols-3" data-testid="wallpaper-presets-grid">
-                    {WALLPAPER_PRESETS.map((preset) => {
-                      const selected = rawSlot.presetId === preset.id
-                      return (
-                        <button
-                          key={preset.id}
-                          type="button"
-                          aria-pressed={selected}
-                          onClick={() =>
-                            void updateSlot({
-                              target: activeTab,
-                              mode: 'preset',
-                              presetId: preset.id
-                            })
-                          }
-                          className={cn(
-                            'group relative h-24 cursor-pointer overflow-hidden rounded-xl border text-left transition-all',
-                            selected
-                              ? 'ring-2 ring-[var(--accent)] border-[var(--accent)]'
-                              : 'hover:border-[var(--accent)]'
-                          )}
-                          style={!selected ? { borderColor: 'var(--border-subtle)' } : undefined}
-                        >
-                          <div
-                            className="absolute inset-0 bg-cover bg-center"
-                            style={{ backgroundImage: preset.backgroundImage }}
-                          />
-                          <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 to-transparent px-2.5 py-2">
-                            <div className="truncate text-xs font-semibold text-white">
-                              {preset.name}
-                            </div>
-                          </div>
-                          {selected && (
-                            <span
-                              className="absolute top-2 right-2 flex h-5 w-5 items-center justify-center rounded-full text-white"
-                              style={{ backgroundColor: 'var(--accent)' }}
-                            >
-                              <Icon icon="lucide:check" className="h-3 w-3" />
-                            </span>
-                          )}
-                        </button>
-                      )
-                    })}
-                  </section>
-                )}
-
-                {/* Local library */}
-                {rawSlot.mode === 'local' && (
-                  <section className="flex flex-col gap-3">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                        Supported: PNG, JPEG, WebP, GIF, AVIF (max 20 MB)
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => void importImage(activeTab)}
-                        className="touch-target flex cursor-pointer items-center gap-1.5 rounded-xl px-3.5 text-xs font-semibold text-white"
-                        style={{ backgroundColor: 'var(--accent)' }}
-                      >
-                        <Icon icon="lucide:upload" className="h-3.5 w-3.5" />
-                        Upload Image
-                      </button>
-                    </div>
-
-                    {library.length === 0 ? (
-                      <div
-                        className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed p-6 text-center text-xs"
-                        style={{
-                          borderColor: 'var(--border-subtle)',
-                          color: 'var(--text-muted)'
-                        }}
-                      >
-                        <Icon icon="lucide:image-plus" className="h-6 w-6" />
-                        No local wallpapers uploaded yet. Click Upload Image to add one.
-                      </div>
-                    ) : (
-                      <div
-                        className="grid grid-cols-2 gap-3 sm:grid-cols-3"
-                        data-testid="wallpaper-local-grid"
-                      >
-                        {library.map((item) => {
-                          const selected = rawSlot.localId === item.id
-                          return (
-                            <div
-                              key={item.id}
-                              className={cn(
-                                'relative h-24 overflow-hidden rounded-xl border',
-                                selected && 'ring-2 ring-[var(--accent)] border-[var(--accent)]'
-                              )}
-                              style={!selected ? { borderColor: 'var(--border-subtle)' } : undefined}
-                            >
-                              <button
-                                type="button"
-                                aria-label={`Select ${item.name}`}
-                                aria-pressed={selected}
-                                onClick={() =>
-                                  void updateSlot({
-                                    target: activeTab,
-                                    mode: 'local',
-                                    localId: item.id
-                                  })
-                                }
-                                className="h-full w-full cursor-pointer bg-cover bg-center"
-                                style={{ backgroundImage: `url("${item.url}")` }}
-                              />
-                              <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 to-transparent px-2.5 py-1.5">
-                                <div className="truncate text-[11px] font-medium text-white">
-                                  {item.name}
-                                </div>
-                              </div>
-                              <button
-                                type="button"
-                                aria-label={`Delete ${item.name}`}
-                                onClick={() => void deleteImage(item.id)}
-                                className="absolute top-1.5 right-1.5 flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg bg-black/60 text-white hover:bg-red-500/80"
-                              >
-                                <Icon icon="lucide:trash-2" className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          )
-                        })}
-                      </div>
-                    )}
-                  </section>
-                )}
-
-                {/* Online auto-updating sources */}
-                {rawSlot.mode === 'online' && (
-                  <section className="flex flex-col gap-3 rounded-xl border p-4" style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}>
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                      {ONLINE_PROVIDER_OPTIONS.map((prov) => {
-                        const selected = rawSlot.onlineProvider === prov.value
-                        return (
-                          <button
-                            key={prov.value}
-                            type="button"
-                            aria-pressed={selected}
-                            onClick={() => void handleSelectProvider(prov.value)}
-                            className={cn(
-                              'flex cursor-pointer items-center gap-2.5 rounded-xl border p-3 text-left transition-colors',
-                              selected
-                                ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
-                                : 'hover:bg-[var(--bg-hover)]'
-                            )}
-                            style={
-                              !selected
-                                ? {
-                                    borderColor: 'var(--border-subtle)',
-                                    backgroundColor: 'var(--bg-surface)'
-                                  }
-                                : undefined
-                            }
-                          >
-                            <Icon
-                              icon={prov.icon}
-                              className="h-4 w-4 shrink-0"
-                              style={{ color: selected ? 'var(--accent)' : 'var(--text-secondary)' }}
-                            />
-                            <div className="min-w-0">
-                              <div className="truncate text-xs font-semibold">{prov.label}</div>
-                              <div className="truncate text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                                {prov.description}
-                              </div>
-                            </div>
-                          </button>
-                        )
-                      })}
-                    </div>
-
-                    {rawSlot.onlineProvider === 'custom-url' && (
-                      <div className="flex flex-col gap-2">
-                        <label htmlFor="wallpaper-custom-url" className="text-xs font-medium">
-                          Image URL or JSON Feed URL
-                        </label>
-                        <div className="flex gap-2">
-                          <input
-                            id="wallpaper-custom-url"
-                            type="url"
-                            value={customUrlDraft}
-                            onChange={(e) => {
-                              setCustomUrlDraft(e.target.value)
-                              if (urlError) setUrlError(null)
-                            }}
-                            placeholder="https://example.com/wallpaper.jpg"
-                            className="h-11 min-w-0 flex-1 rounded-xl border px-3 text-xs outline-none focus:border-[var(--accent)]"
-                            style={{
-                              backgroundColor: 'var(--bg-surface)',
-                              borderColor: urlError ? 'var(--danger)' : 'var(--border-subtle)'
-                            }}
-                          />
-                          <button
-                            type="button"
-                            disabled={rawSlot.refreshing}
-                            onClick={() => void handleApplyCustomUrl()}
-                            className="touch-target shrink-0 cursor-pointer rounded-xl px-4 text-xs font-semibold text-white disabled:opacity-50"
-                            style={{ backgroundColor: 'var(--accent)' }}
-                          >
-                            Apply & Fetch
-                          </button>
-                        </div>
-                        {urlError && (
-                          <p role="alert" className="text-xs text-red-400">
-                            {urlError}
-                          </p>
-                        )}
-                      </div>
-                    )}
-
-                    <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                      <label className="flex items-center gap-2 text-xs font-medium">
-                        <span style={{ color: 'var(--text-secondary)' }}>Auto-Update</span>
-                        <select
-                          aria-label="Auto-update interval"
-                          value={rawSlot.refreshInterval}
-                          onChange={(e) =>
-                            void updateSlot({
-                              target: activeTab,
-                              refreshInterval: e.target.value as WallpaperRefreshInterval
-                            })
-                          }
-                          className="h-10 rounded-lg border px-2.5 text-xs outline-none focus:border-[var(--accent)]"
-                          style={{
-                            backgroundColor: 'var(--bg-surface)',
-                            borderColor: 'var(--border-subtle)'
-                          }}
-                        >
-                          {REFRESH_OPTIONS.map((opt) => (
-                            <option key={opt.value} value={opt.value}>
-                              {opt.label}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-
-                      <button
-                        type="button"
-                        disabled={rawSlot.refreshing}
-                        onClick={() => void handleUpdateNow()}
-                        className="touch-target flex cursor-pointer items-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold hover:bg-[var(--bg-hover)] disabled:opacity-50"
-                        style={{
-                          borderColor: 'var(--border-subtle)',
-                          backgroundColor: 'var(--bg-surface)'
-                        }}
-                      >
-                        <Icon
-                          icon="lucide:refresh-cw"
-                          className={cn('h-3.5 w-3.5', rawSlot.refreshing && 'animate-spin')}
-                        />
-                        {rawSlot.refreshing ? 'Updating...' : 'Update Now'}
-                      </button>
-                    </div>
-
-                    <div className="flex flex-col gap-1 text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                      <div>{formatLastUpdated(rawSlot.lastUpdatedAt)}</div>
-                      {rawSlot.attribution && (
-                        <div className="truncate" title={rawSlot.attribution}>
-                          Source: {rawSlot.attribution}
-                        </div>
-                      )}
-                      {rawSlot.lastError && (
-                        <div role="alert" className="text-red-400">
-                          {rawSlot.lastError}
-                        </div>
-                      )}
-                    </div>
-                  </section>
-                )}
-              </>
+            {rawSlot.mode === 'local' && (
+              <LocalPicker
+                library={library}
+                selectedId={rawSlot.localId}
+                uploading={uploading}
+                onUpload={() => void handleUpload()}
+                onSelect={(localId) => {
+                  beginAction()
+                  void updateSlot({ target: activeTab, mode: 'local', localId })
+                }}
+              />
             )}
 
-            {/* Appearance controls */}
-            <section
-              className="flex flex-col gap-3 rounded-xl border p-4"
-              style={{
-                backgroundColor: 'var(--bg-elevated)',
-                borderColor: 'var(--border-subtle)'
-              }}
-            >
-              <h3
-                className="text-xs font-semibold tracking-wider uppercase"
-                style={{ color: 'var(--text-muted)' }}
-              >
-                Appearance
-              </h3>
-
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div className="flex flex-col gap-1.5">
-                  <div className="flex items-center justify-between text-xs font-medium">
-                    <label htmlFor="wallpaper-overlay-opacity">Overlay Dim</label>
-                    <span className="tabular-nums" style={{ color: 'var(--text-muted)' }}>
-                      {rawSlot.overlayOpacity}%
-                    </span>
-                  </div>
-                  <input
-                    id="wallpaper-overlay-opacity"
-                    type="range"
-                    min={0}
-                    max={85}
-                    value={rawSlot.overlayOpacity}
-                    onChange={(e) =>
-                      void updateSlot({
-                        target: activeTab,
-                        overlayOpacity: Number(e.target.value)
-                      })
-                    }
-                    className="h-2 w-full cursor-pointer accent-[var(--accent)]"
-                  />
-                </div>
-
-                <div className="flex flex-col gap-1.5">
-                  <div className="flex items-center justify-between text-xs font-medium">
-                    <label htmlFor="wallpaper-blur-px">Background Blur</label>
-                    <span className="tabular-nums" style={{ color: 'var(--text-muted)' }}>
-                      {rawSlot.blurPx}px
-                    </span>
-                  </div>
-                  <input
-                    id="wallpaper-blur-px"
-                    type="range"
-                    min={0}
-                    max={24}
-                    value={rawSlot.blurPx}
-                    onChange={(e) =>
-                      void updateSlot({
-                        target: activeTab,
-                        blurPx: Number(e.target.value)
-                      })
-                    }
-                    className="h-2 w-full cursor-pointer accent-[var(--accent)]"
-                  />
-                </div>
-              </div>
-
-              {!isMirroredLockscreen && (
-                <div className="flex items-center justify-between gap-3 pt-1">
-                  <span className="text-xs font-medium">Fit Mode</span>
-                  <div className="flex gap-1.5">
-                    {FIT_OPTIONS.map((fitOpt) => {
-                      const active = rawSlot.fit === fitOpt.value
-                      return (
-                        <button
-                          key={fitOpt.value}
-                          type="button"
-                          aria-pressed={active}
-                          onClick={() =>
-                            void updateSlot({ target: activeTab, fit: fitOpt.value })
-                          }
-                          className={cn(
-                            'h-9 cursor-pointer rounded-lg border px-3 text-xs font-medium transition-colors',
-                            active
-                              ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
-                              : 'hover:bg-[var(--bg-hover)]'
-                          )}
-                          style={!active ? { borderColor: 'var(--border-subtle)' } : undefined}
-                        >
-                          {fitOpt.label}
-                        </button>
-                      )
-                    })}
-                  </div>
-                </div>
-              )}
-            </section>
-
-            {(wallpaperError || statusMessage) && (
-              <div
-                role="alert"
-                className={cn(
-                  'rounded-xl border px-3.5 py-2.5 text-xs font-medium',
-                  wallpaperError
-                    ? 'border-red-500/40 bg-red-500/10 text-red-300'
-                    : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
-                )}
-              >
-                {wallpaperError ?? statusMessage}
-              </div>
+            {rawSlot.mode === 'online' && (
+              <OnlineSourcePanel
+                slot={rawSlot}
+                target={activeTab}
+                customUrlDraft={customUrlDraft}
+                urlError={urlError}
+                onDraftChange={(value) => {
+                  setCustomUrlDraft(value)
+                  if (urlError) setUrlError(null)
+                }}
+                onSelectProvider={(p) => void handleSelectProvider(p)}
+                onApplyCustomUrl={() => void handleApplyCustomUrl()}
+                onUpdateNow={() => void handleUpdateNow()}
+                updateSlot={updateSlot}
+                beginAction={beginAction}
+              />
             )}
+          </SettingsSection>
+        )}
+
+        {/* 3. Appearance */}
+        <AppearanceSection
+          key={activeTab}
+          slot={rawSlot}
+          target={activeTab}
+          showFit={!isMirroredLockscreen}
+          updateSlot={updateSlot}
+        />
+
+        {/* 4. Library management */}
+        {library.length > 0 && (
+          <LibraryManager
+            library={library}
+            inUseIds={[homescreen.localId, lockscreen.localId]}
+            deletingId={deletingId}
+            onDelete={(item) => void handleDelete(item)}
+          />
+        )}
+      </TabPanel>
+
+      {confirmDialog}
+    </SettingsDialogShell>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Sub-components
+// ---------------------------------------------------------------------------
+
+function WallpaperPreview({
+  target,
+  slot
+}: {
+  target: WallpaperTarget
+  slot: ReturnType<typeof getEffectiveWallpaperSlot>
+}): React.JSX.Element {
+  return (
+    <div
+      className="relative h-36 w-full shrink-0 overflow-hidden rounded-2xl border"
+      style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-app)' }}
+    >
+      <WallpaperLayer slot={slot} effectiveTheme="dark" testId="wallpaper-preview" showAttribution />
+      {target === 'homescreen' ? (
+        <div className="relative z-10 flex h-full flex-col justify-between p-3" aria-hidden>
+          <div className="flex items-center justify-between rounded-lg bg-zinc-900/55 px-3 py-1.5 text-[11px] font-medium text-white backdrop-blur-md">
+            <span>HomeOS</span>
+            <span>Dashboard Preview</span>
           </div>
+          <div className="grid grid-cols-3 gap-2">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="h-12 rounded-xl border border-white/15 bg-zinc-900/55 backdrop-blur-md" />
+            ))}
+          </div>
+        </div>
+      ) : (
+        <div className="relative z-10 flex h-full items-center justify-center" aria-hidden>
+          <div className="flex flex-col items-center rounded-2xl border border-white/15 bg-zinc-900/60 px-6 py-3 text-white backdrop-blur-md">
+            <div className="text-2xl font-bold tabular-nums">09:41</div>
+            <div className="mt-0.5 flex items-center gap-1 text-[11px] text-zinc-200/80">
+              <Icon icon="lucide:lock" className="h-3 w-3" />
+              Lockscreen Preview
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
 
-          <div
-            className="flex flex-wrap items-center justify-between gap-2 border-t px-6 py-3.5"
-            style={{ borderColor: 'var(--border-subtle)' }}
+function SelectedCheck(): React.JSX.Element {
+  return (
+    <span
+      className="absolute top-2 right-2 flex h-6 w-6 items-center justify-center rounded-full text-white shadow"
+      style={{ backgroundColor: 'var(--accent)' }}
+      aria-hidden
+    >
+      <Icon icon="lucide:check" className="h-3.5 w-3.5" />
+    </span>
+  )
+}
+
+function tileClass(selected: boolean): string {
+  return cn(
+    'relative h-24 cursor-pointer overflow-hidden rounded-xl border text-left transition-all',
+    selected ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]' : 'border-[var(--border-subtle)] hover:border-[var(--accent)]'
+  )
+}
+
+function PresetGrid({
+  selectedId,
+  onSelect
+}: {
+  selectedId: string | null
+  onSelect: (id: string) => void
+}): React.JSX.Element {
+  return (
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3" data-testid="wallpaper-presets-grid">
+      {WALLPAPER_PRESETS.map((preset) => {
+        const selected = selectedId === preset.id
+        return (
+          <button
+            key={preset.id}
+            type="button"
+            aria-pressed={selected}
+            onClick={() => onSelect(preset.id)}
+            className={tileClass(selected)}
           >
+            <div className="absolute inset-0 bg-cover bg-center" style={{ backgroundImage: preset.backgroundImage }} />
+            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 to-transparent px-2.5 py-2">
+              <div className="truncate text-xs font-semibold text-white">{preset.name}</div>
+            </div>
+            {selected && <SelectedCheck />}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+function LocalPicker({
+  library,
+  selectedId,
+  uploading,
+  onUpload,
+  onSelect
+}: {
+  library: LocalWallpaperView[]
+  selectedId: string | null
+  uploading: boolean
+  onUpload: () => void
+  onSelect: (id: string) => void
+}): React.JSX.Element {
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+          PNG, JPEG, WebP, GIF or AVIF · max 20 MB
+        </span>
+        <Button variant="primary" icon="lucide:upload" loading={uploading} onClick={onUpload}>
+          {uploading ? 'Uploading…' : 'Upload Image'}
+        </Button>
+      </div>
+
+      {library.length === 0 ? (
+        <div
+          className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed p-6 text-center text-xs"
+          style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}
+        >
+          <Icon icon="lucide:image-plus" className="h-6 w-6" />
+          No images yet. Tap Upload Image to add one.
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3" data-testid="wallpaper-local-grid">
+          {library.map((item) => {
+            const selected = selectedId === item.id
+            return (
+              <button
+                key={item.id}
+                type="button"
+                aria-label={`Select ${item.name}`}
+                aria-pressed={selected}
+                onClick={() => onSelect(item.id)}
+                className={tileClass(selected)}
+              >
+                <div className="absolute inset-0 bg-cover bg-center" style={{ backgroundImage: `url("${item.url}")` }} />
+                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 to-transparent px-2.5 py-1.5">
+                  <div className="truncate text-[11px] font-medium text-white">{item.name}</div>
+                </div>
+                {selected && <SelectedCheck />}
+              </button>
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function OnlineSourcePanel({
+  slot,
+  target,
+  customUrlDraft,
+  urlError,
+  onDraftChange,
+  onSelectProvider,
+  onApplyCustomUrl,
+  onUpdateNow,
+  updateSlot,
+  beginAction
+}: {
+  slot: Slot
+  target: WallpaperTarget
+  customUrlDraft: string
+  urlError: string | null
+  onDraftChange: (value: string) => void
+  onSelectProvider: (provider: OnlineWallpaperProvider) => void
+  onApplyCustomUrl: () => void
+  onUpdateNow: () => void
+  updateSlot: UpdateSlot
+  beginAction: () => void
+}): React.JSX.Element {
+  const urlId = 'wallpaper-custom-url'
+  const intervalId = 'wallpaper-refresh-interval'
+  return (
+    <div className="settings-card flex flex-col gap-4 p-4">
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2" role="group" aria-label="Online provider">
+        {ONLINE_PROVIDER_OPTIONS.map((prov) => {
+          const selected = slot.onlineProvider === prov.value
+          return (
             <button
+              key={prov.value}
               type="button"
-              onClick={() => void handleApplyToBoth()}
-              className="touch-target flex cursor-pointer items-center gap-1.5 rounded-xl border px-4 text-xs font-semibold hover:bg-[var(--bg-hover)]"
-              style={{ borderColor: 'var(--border-subtle)' }}
+              aria-pressed={selected}
+              onClick={() => onSelectProvider(prov.value)}
+              className={cn(
+                'flex min-h-14 cursor-pointer items-center gap-2.5 rounded-xl border p-3 text-left transition-colors',
+                selected
+                  ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                  : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)]'
+              )}
             >
-              <Icon icon="lucide:copy" className="h-3.5 w-3.5" />
-              Apply to Both Screens
+              <Icon
+                icon={prov.icon}
+                className="h-4 w-4 shrink-0"
+                style={{ color: selected ? 'var(--accent)' : 'var(--text-secondary)' }}
+              />
+              <div className="min-w-0">
+                <div className="truncate text-xs font-semibold">{prov.label}</div>
+                <div className="truncate text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                  {prov.description}
+                </div>
+              </div>
             </button>
-            <button
-              type="button"
-              onClick={() => closeDialog()}
-              className="touch-target cursor-pointer rounded-xl px-5 text-xs font-semibold text-white"
-              style={{ backgroundColor: 'var(--accent)' }}
-            >
-              Done
-            </button>
+          )
+        })}
+      </div>
+
+      {slot.onlineProvider === 'custom-url' && (
+        <Field
+          id={urlId}
+          label="Image URL or JSON Feed URL"
+          error={urlError}
+          hint="Direct link to an image, or a JSON feed that returns one."
+        >
+          <div className="flex gap-2">
+            <input
+              {...fieldA11y(urlId, { error: urlError, hint: true })}
+              type="url"
+              inputMode="url"
+              autoComplete="off"
+              spellCheck={false}
+              value={customUrlDraft}
+              onChange={(e) => onDraftChange(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') onApplyCustomUrl()
+              }}
+              placeholder="https://example.com/wallpaper.jpg"
+              className="settings-field min-w-0 flex-1"
+            />
+            <Button variant="primary" loading={slot.refreshing} onClick={onApplyCustomUrl} className="shrink-0">
+              Apply &amp; Fetch
+            </Button>
           </div>
-        </Dialog.Content>
-        <VirtualKeyboard floating />
-      </Dialog.Portal>
-    </Dialog.Root>
+        </Field>
+      )}
+
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <Field id={intervalId} label="Auto-update interval" className="min-w-48 flex-1 sm:flex-none">
+          <select
+            id={intervalId}
+            value={slot.refreshInterval}
+            onChange={(e) => {
+              beginAction()
+              void updateSlot({ target, refreshInterval: e.target.value as WallpaperRefreshInterval })
+            }}
+            className="settings-field"
+          >
+            {REFRESH_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Button icon="lucide:refresh-cw" loading={slot.refreshing} onClick={onUpdateNow}>
+          {slot.refreshing ? 'Updating…' : 'Update Now'}
+        </Button>
+      </div>
+
+      <div className="flex flex-col gap-1 text-[11px]" style={{ color: 'var(--text-muted)' }}>
+        <div>{formatLastUpdated(slot.lastUpdatedAt)}</div>
+        {slot.attribution && (
+          <div className="truncate" title={slot.attribution}>
+            Source: {slot.attribution}
+          </div>
+        )}
+      </div>
+      {slot.lastError && <StatusBanner status={{ type: 'error', message: slot.lastError }} />}
+    </div>
+  )
+}
+
+function AppearanceSection({
+  slot,
+  target,
+  showFit,
+  updateSlot
+}: {
+  slot: Slot
+  target: WallpaperTarget
+  showFit: boolean
+  updateSlot: UpdateSlot
+}): React.JSX.Element {
+  // Local mirrors so the value labels follow the thumb while commits are throttled.
+  const [dim, setDim] = useState(slot.overlayOpacity)
+  const [blur, setBlur] = useState(slot.blurPx)
+  useEffect(() => setDim(slot.overlayOpacity), [slot.overlayOpacity])
+  useEffect(() => setBlur(slot.blurPx), [slot.blurPx])
+
+  return (
+    <SettingsSection title="Appearance">
+      <div className="settings-card flex flex-col gap-5 p-4">
+        {showFit && (
+          <div className="flex flex-col gap-2">
+            <span className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+              Fit Mode
+            </span>
+            <SegmentedControl
+              options={FIT_OPTIONS}
+              value={slot.fit}
+              onChange={(fit) => void updateSlot({ target, fit })}
+              ariaLabel="Fit mode"
+            />
+          </div>
+        )}
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-center justify-between text-xs font-medium">
+              <label htmlFor="wallpaper-overlay-opacity" style={{ color: 'var(--text-secondary)' }}>
+                Overlay Dim
+              </label>
+              <span className="tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                {dim}%
+              </span>
+            </div>
+            <RangeSlider
+              id="wallpaper-overlay-opacity"
+              min={0}
+              max={85}
+              value={slot.overlayOpacity}
+              ariaValueText={`${dim}%`}
+              onPreview={setDim}
+              onCommit={(value) => {
+                setDim(value)
+                void updateSlot({ target, overlayOpacity: value })
+              }}
+            />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-center justify-between text-xs font-medium">
+              <label htmlFor="wallpaper-blur-px" style={{ color: 'var(--text-secondary)' }}>
+                Background Blur
+              </label>
+              <span className="tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                {blur}px
+              </span>
+            </div>
+            <RangeSlider
+              id="wallpaper-blur-px"
+              min={0}
+              max={24}
+              value={slot.blurPx}
+              ariaValueText={`${blur} pixels`}
+              onPreview={setBlur}
+              onCommit={(value) => {
+                setBlur(value)
+                void updateSlot({ target, blurPx: value })
+              }}
+            />
+          </div>
+        </div>
+      </div>
+    </SettingsSection>
+  )
+}
+
+function LibraryManager({
+  library,
+  inUseIds,
+  deletingId,
+  onDelete
+}: {
+  library: LocalWallpaperView[]
+  inUseIds: Array<string | null>
+  deletingId: string | null
+  onDelete: (item: LocalWallpaperView) => void
+}): React.JSX.Element {
+  return (
+    <SettingsSection title="Image Library" description="Uploaded images are shared by both screens.">
+      <ul className="flex flex-col gap-2" data-testid="wallpaper-library-list">
+        {library.map((item) => {
+          const inUse = inUseIds.includes(item.id)
+          return (
+            <li key={item.id} className="settings-card flex min-h-16 items-center gap-3 px-3 py-2">
+              <span
+                className="h-11 w-16 shrink-0 rounded-lg border bg-cover bg-center"
+                style={{ backgroundImage: `url("${item.url}")`, borderColor: 'var(--border-subtle)' }}
+                aria-hidden
+              />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-medium">{item.name}</span>
+                {inUse && (
+                  <span className="block text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                    In use
+                  </span>
+                )}
+              </span>
+              <Button
+                variant="danger"
+                icon="lucide:trash-2"
+                aria-label={`Delete ${item.name}`}
+                loading={deletingId === item.id}
+                disabled={deletingId !== null && deletingId !== item.id}
+                onClick={() => onDelete(item)}
+              >
+                Delete
+              </Button>
+            </li>
+          )
+        })}
+      </ul>
+    </SettingsSection>
   )
 }

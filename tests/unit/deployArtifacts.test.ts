@@ -66,9 +66,25 @@ describe('packaging & Raspberry Pi deployment artifacts', () => {
     }
   })
 
-  it('includes Raspberry Pi Wayland kiosk systemd service, Polkit rules, backlight udev rule, and installer', () => {
+  it('includes Raspberry Pi Wayland kiosk systemd services, reTerminal DM profile, rules, and installer', () => {
     const service = fs.readFileSync(
       path.join(ROOT, 'deploy/raspberry-pi/homeos-kiosk.service'),
+      'utf8'
+    )
+    const labwcService = fs.readFileSync(
+      path.join(ROOT, 'deploy/raspberry-pi/homeos-kiosk-labwc.service'),
+      'utf8'
+    )
+    const sessionScript = fs.readFileSync(
+      path.join(ROOT, 'deploy/raspberry-pi/homeos-kiosk-session.sh'),
+      'utf8'
+    )
+    const kioskEnv = fs.readFileSync(
+      path.join(ROOT, 'deploy/raspberry-pi/kiosk.env'),
+      'utf8'
+    )
+    const journaldConf = fs.readFileSync(
+      path.join(ROOT, 'deploy/raspberry-pi/journald-homeos.conf'),
       'utf8'
     )
     const rules = fs.readFileSync(
@@ -83,12 +99,26 @@ describe('packaging & Raspberry Pi deployment artifacts', () => {
 
     expect(service).toContain('--ozone-platform=wayland')
     expect(service).toContain('cage')
+    expect(service).toContain('EnvironmentFile=-/etc/homeos/kiosk.env')
+    expect(labwcService).toContain('/usr/local/bin/homeos-kiosk-session')
+    expect(labwcService).toContain('EnvironmentFile=-/etc/homeos/kiosk.env')
+    expect(sessionScript).toContain('wlr-randr')
+    expect(sessionScript).toContain('mapToOutput')
+    expect(sessionScript).toContain('set -a')
+    expect(kioskEnv).toContain('HOMEOS_ROTATION=auto')
+    expect(kioskEnv).toContain('HOMEOS_LOW_MEMORY=auto')
+    expect(journaldConf).toContain('Storage=volatile')
     expect(rules).toContain('org.freedesktop.NetworkManager.')
     expect(rules).toContain('org.freedesktop.login1.reboot')
     expect(rules).toContain('org.freedesktop.login1.power-off')
     expect(backlightRules).toContain('SUBSYSTEM=="backlight"')
     expect(install).toContain('99-homeos-backlight.rules')
     expect(install).toContain('set -euo pipefail')
-    expect(install).toContain('systemctl enable homeos-kiosk.service')
+    expect(install).toContain('systemctl enable "${SERVICE_NAME}"')
+    expect(install).toContain('reterminal-dm')
+    expect(install).toContain('--install-drivers')
+    expect(install).toContain('--reduce-writes')
+    expect(install).toContain('seeed-linux-dtoverlays')
+    expect(install).toContain('reTerminal-DM')
   })
 })

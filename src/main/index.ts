@@ -1,4 +1,5 @@
 import { join } from 'node:path'
+import { totalmem } from 'node:os'
 import { app, BrowserWindow, ipcMain, powerMonitor, protocol } from 'electron'
 import { IPC_CHANNELS } from '@shared/channels'
 import { VIEW_INPUT_CHANNELS } from '@shared/viewInputChannels'
@@ -10,7 +11,13 @@ import { createAppLogger } from './logging/logger'
 import { createLockScreenController } from './security/lockScreenController'
 import { createTlsTrustStore } from './security/tlsTrustStore'
 import { createServicesStore } from './services/servicesStore'
+import { AutoBrightnessController } from './system/autoBrightnessController'
 import { createSystemAdapter } from './system/createSystemAdapter'
+import {
+  applyRuntimeProfileSwitches,
+  LOW_MEMORY_MAX_WARM_VIEWS,
+  resolveRuntimeProfile
+} from './system/runtimeProfile'
 import { createElectronUpdaterBackend, UpdaterController } from './updater/updaterController'
 import { createElectronViewFactory, ViewManager } from './views/viewManager'
 import { createWallpaperManager } from './wallpaper/wallpaperManager'
@@ -70,9 +77,26 @@ if (!bootSettings.enableGpuAcceleration) {
   app.disableHardwareAcceleration()
 }
 
+const runtimeProfile = resolveRuntimeProfile({
+  envValue: process.env.HOMEOS_LOW_MEMORY,
+  totalMemoryBytes: totalmem(),
+  configuredMaxWarmViews: bootSettings.maxWarmViews,
+  platform: process.platform
+})
+applyRuntimeProfileSwitches(app.commandLine, runtimeProfile)
+
 let mainWindow: BrowserWindow | null = null
 const effects = new WindowEffectsController()
 const systemAdapter = createSystemAdapter({ dryRunPower: isTestMode })
+const autoBrightnessController = new AutoBrightnessController({
+  readAmbientLight: () => systemAdapter.readAmbientLight(),
+  applyBrightness: async (percent) => {
+    await systemAdapter.setBrightness(percent)
+  },
+  onLog: (level, message) => {
+    logger[level](message)
+  }
+})
 
 const updaterController = new UpdaterController({
   currentVersion: app.getVersion(),
@@ -135,7 +159,7 @@ const weatherManager = createWeatherManager(app.getPath('userData'), {
 weatherManager.load()
 
 const viewManager = new ViewManager({
-  maxWarmViews: bootSettings.maxWarmViews,
+  maxWarmViews: runtimeProfile.effectiveMaxWarmViews,
   tlsTrustStore,
   createView: createElectronViewFactory(() => mainWindow),
   onStateChanged: (state) => {
@@ -178,6 +202,11 @@ if (!gotSingleInstanceLock) {
 
   app.whenReady().then(() => {
     logger.info(`HomeOS v${app.getVersion()} starting (${process.platform}/${process.arch})`)
+    if (runtimeProfile.lowMemoryMode) {
+      logger.info(
+        `Low-memory mode active (reason=${runtimeProfile.lowMemoryReason}, ram=${runtimeProfile.totalMemoryMb}MB, maxWarmViews=${runtimeProfile.effectiveMaxWarmViews})`
+      )
+    }
     registerWallpaperProtocol(wallpaperManager.getWallpapersDir())
     // Forward focus/blur events strictly from the currently active managed WebContentsView
     ipcMain.on(VIEW_INPUT_CHANNELS.FOCUS, (event, payload: { inputType?: unknown } | undefined) => {
@@ -211,6 +240,7 @@ if (!gotSingleInstanceLock) {
       tlsTrustStore,
       lockScreenController,
       systemAdapter,
+      autoBrightnessController,
       updaterController,
       wallpaperManager,
       weatherManager,
@@ -218,6 +248,9 @@ if (!gotSingleInstanceLock) {
       effects,
       logger,
       isTestMode,
+      lowMemoryMode: runtimeProfile.lowMemoryMode,
+      resolveEffectiveMaxWarmViews: (requested) =>
+        runtimeProfile.lowMemoryMode ? Math.min(requested, LOW_MEMORY_MAX_WARM_VIEWS) : requested,
       getMainWindow: () => mainWindow,
       getBootSettings: () => bootSettings,
       getInitialLoadRecovery: () => {
@@ -241,12 +274,17 @@ if (!gotSingleInstanceLock) {
       updaterController.startPeriodicChecks()
     }
 
+    if (bootSettings.autoBrightness && !isTestMode) {
+      void autoBrightnessController.setEnabled(true)
+    }
+
     mainWindow.on('closed', () => {
       viewManager.destroyAll()
       lockScreenController.dispose()
       updaterController.dispose()
       wallpaperManager.dispose()
       weatherManager.dispose()
+      autoBrightnessController.dispose()
       mainWindow = null
     })
 

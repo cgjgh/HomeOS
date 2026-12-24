@@ -5,6 +5,7 @@ import * as crypto from 'node:crypto'
 import {
   escapeXml,
   parseDnsList,
+  type AmbientLightState,
   type ApplyIpConfigInput,
   type BlankScreenResult,
   type ConnectWifiInput,
@@ -197,6 +198,7 @@ export class WindowsAdapter implements SystemAdapter {
     if (this.dryRunPower) {
       return {
         brightness: { supported: true, percent: this.simulatedBrightness },
+        ambientLight: { supported: false, lux: null },
         volume: { supported: true, percent: this.simulatedVolume, muted: this.simulatedMuted },
         blankSupported: true
       }
@@ -220,9 +222,14 @@ export class WindowsAdapter implements SystemAdapter {
 
     return {
       brightness,
+      ambientLight: { supported: false, lux: null },
       volume: { supported: false, percent: null, muted: false },
       blankSupported: true
     }
+  }
+
+  public async readAmbientLight(): Promise<AmbientLightState> {
+    return { supported: false, lux: null }
   }
 
   public async setBrightness(percent: number): Promise<HardwareControlsState> {

@@ -46,7 +46,7 @@ export function ShellLayout(): React.JSX.Element {
   const settings = useAppStore((s) => s.settings)
   const activeDialog = useAppStore((s) => s.activeDialog)
   const pendingProtectedDialog = useAppStore((s) => s.pendingProtectedDialog)
-  const closeDialog = useAppStore((s) => s.closeDialog)
+  const closeAllDialogs = useAppStore((s) => s.closeAllDialogs)
   const cancelProtectedDialog = useAppStore((s) => s.cancelProtectedDialog)
   const zenMode = useAppStore((s) => s.zenMode)
   const setZenMode = useAppStore((s) => s.setZenMode)
@@ -109,10 +109,10 @@ export function ShellLayout(): React.JSX.Element {
   // Close open dialogs when the screen locks
   useEffect(() => {
     if (isLocked && (activeDialog !== null || pendingProtectedDialog !== null)) {
-      closeDialog()
+      closeAllDialogs()
       cancelProtectedDialog()
     }
-  }, [isLocked, activeDialog, pendingProtectedDialog, closeDialog, cancelProtectedDialog])
+  }, [isLocked, activeDialog, pendingProtectedDialog, closeAllDialogs, cancelProtectedDialog])
 
   // Throttled user activity reporting for main-process idle lock timer
   useEffect(() => {
@@ -246,6 +246,14 @@ export function ShellLayout(): React.JSX.Element {
 
   const effectiveTheme = resolveTheme(settings.theme)
   const bannerError = appError ?? servicesError ?? viewError
+
+  // Mirror the theme on <html> so portalled dialogs (rendered into <body>) pick up theme tokens.
+  useEffect(() => {
+    const root = document.documentElement
+    root.classList.toggle('theme-light', effectiveTheme === 'light')
+    root.classList.toggle('theme-dark', effectiveTheme === 'dark')
+    root.classList.toggle('reduced-motion', settings.reducedMotion)
+  }, [effectiveTheme, settings.reducedMotion])
 
   const handleDismissError = (): void => {
     if (appError) clearAppError()

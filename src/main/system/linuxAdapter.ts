@@ -3,6 +3,7 @@ import * as path from 'node:path'
 import {
   parseDnsList,
   subnetMaskToCidr,
+  type AmbientLightState,
   type ApplyIpConfigInput,
   type BlankScreenResult,
   type ConnectWifiInput,
@@ -17,21 +18,26 @@ import {
 } from './statsCollector'
 import { defaultCommandRunner, type CommandRunner, type SystemAdapter } from './types'
 
+const PREFERRED_BACKLIGHT_NAMES = ['lcd_backlight', 'rpi_backlight']
+
 export interface LinuxAdapterOptions {
   runner?: CommandRunner
   dryRunPower?: boolean
   backlightBaseDir?: string
+  iioBaseDir?: string
 }
 
 export class LinuxAdapter implements SystemAdapter {
   private readonly runner: CommandRunner
   private readonly dryRunPower: boolean
   private readonly backlightBaseDir: string
+  private readonly iioBaseDir: string
 
   constructor(options: LinuxAdapterOptions = {}) {
     this.runner = options.runner ?? defaultCommandRunner
     this.dryRunPower = options.dryRunPower ?? false
     this.backlightBaseDir = options.backlightBaseDir ?? '/sys/class/backlight'
+    this.iioBaseDir = options.iioBaseDir ?? '/sys/bus/iio/devices'
   }
 
   public getStats() {
@@ -122,19 +128,33 @@ export class LinuxAdapter implements SystemAdapter {
 
   public async getHardwareState(): Promise<HardwareControlsState> {
     const brightness = this.readBacklightPercent()
+    const ambientLight = this.readAmbientLightSync()
     const volume = await this.readAudioState()
     return {
       brightness,
+      ambientLight,
       volume,
       blankSupported: true
     }
+  }
+
+  public async readAmbientLight(): Promise<AmbientLightState> {
+    return this.readAmbientLightSync()
   }
 
   public async setBrightness(percent: number): Promise<HardwareControlsState> {
     const clamped = Math.max(0, Math.min(100, Math.round(percent)))
     const device = this.findBacklightDevice()
     if (device) {
-      const rawValue = Math.max(0, Math.min(device.maxBrightness, Math.round((clamped / 100) * device.maxBrightness)))
+      let rawValue = Math.max(
+        0,
+        Math.min(device.maxBrightness, Math.round((clamped / 100) * device.maxBrightness))
+      )
+      // Preserve coarse-step backlight usability (e.g. reTerminal DM max_brightness = 5):
+      // low non-zero brightness should map to at least step 1 instead of turning the display off.
+      if (clamped > 0 && rawValue === 0) {
+        rawValue = 1
+      }
       try {
         fs.writeFileSync(device.brightnessPath, String(rawValue), 'utf8')
       } catch {
@@ -186,8 +206,12 @@ export class LinuxAdapter implements SystemAdapter {
   private findBacklightDevice(): { brightnessPath: string; maxBrightness: number } | null {
     try {
       if (!fs.existsSync(this.backlightBaseDir)) return null
-      const entries = fs.readdirSync(this.backlightBaseDir)
-      for (const entry of entries) {
+      const entries = fs.readdirSync(this.backlightBaseDir).sort()
+      const ordered = [
+        ...PREFERRED_BACKLIGHT_NAMES.filter((name) => entries.includes(name)),
+        ...entries.filter((name) => !PREFERRED_BACKLIGHT_NAMES.includes(name))
+      ]
+      for (const entry of ordered) {
         const dir = path.join(this.backlightBaseDir, entry)
         const brightnessPath = path.join(dir, 'brightness')
         const maxPath = path.join(dir, 'max_brightness')
@@ -201,6 +225,27 @@ export class LinuxAdapter implements SystemAdapter {
       return null
     } catch {
       return null
+    }
+  }
+
+  private readAmbientLightSync(): AmbientLightState {
+    try {
+      if (!fs.existsSync(this.iioBaseDir)) return { supported: false, lux: null }
+      const entries = fs
+        .readdirSync(this.iioBaseDir)
+        .filter((name) => name.startsWith('iio:device'))
+        .sort()
+
+      for (const entry of entries) {
+        const dir = path.join(this.iioBaseDir, entry)
+        const lux = readIioIlluminance(dir)
+        if (lux !== null) {
+          return { supported: true, lux }
+        }
+      }
+      return { supported: false, lux: null }
+    } catch {
+      return { supported: false, lux: null }
     }
   }
 
@@ -258,6 +303,43 @@ export class LinuxAdapter implements SystemAdapter {
     const all = await this.runner('nmcli', ['-t', '-f', 'NAME,DEVICE', 'con', 'show'])
     return parseNmcliDeviceConnection(all.stdout, iface)
   }
+}
+
+function readIioNumber(filePath: string): number | null {
+  try {
+    if (!fs.existsSync(filePath)) return null
+    const parsed = parseFloat(fs.readFileSync(filePath, 'utf8').trim())
+    return Number.isFinite(parsed) ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+function readIioIlluminance(deviceDir: string): number | null {
+  const candidates: Array<{ valueFile: string; scaleFile?: string }> = [
+    { valueFile: 'in_illuminance_input' },
+    { valueFile: 'in_illuminance0_input' },
+    { valueFile: 'in_illuminance_raw', scaleFile: 'in_illuminance_scale' },
+    { valueFile: 'in_intensity_both_raw', scaleFile: 'in_intensity_scale' }
+  ]
+
+  for (const candidate of candidates) {
+    const raw = readIioNumber(path.join(deviceDir, candidate.valueFile))
+    if (raw === null || raw < 0) continue
+    let scale = 1
+    if (candidate.scaleFile) {
+      const parsedScale = readIioNumber(path.join(deviceDir, candidate.scaleFile))
+      if (parsedScale !== null && parsedScale > 0) {
+        scale = parsedScale
+      }
+    }
+    const lux = raw * scale
+    if (Number.isFinite(lux) && lux >= 0) {
+      return Math.round(lux)
+    }
+  }
+
+  return null
 }
 
 function parseNmcliDeviceConnection(stdout: string, targetDevice: string): string | null {

@@ -65,26 +65,29 @@ describe('LockScreen UI Flow', () => {
     const user = userEvent.setup()
     render(<App />)
 
-    await user.click(within(await screen.findByTestId('sidebar')).getByRole('button', { name: 'App Settings' }))
+    await user.click(within(await screen.findByTestId('sidebar')).getByRole('button', { name: 'Settings' }))
     const dialog = await screen.findByRole('dialog')
+    await user.click(within(dialog).getByRole('tab', { name: 'Security' }))
 
-    // Mismatched passwords show inline error
+    // Mismatched passwords show inline field error
     await user.type(within(dialog).getByLabelText('New Password'), 'abcd')
     await user.type(within(dialog).getByLabelText('Confirm Password'), 'wxyz')
-    await user.click(within(dialog).getByRole('button', { name: 'Save Lock Settings' }))
-    expect(await within(dialog).findByTestId('lock-settings-status')).toHaveTextContent(
-      'Passwords do not match'
-    )
+    await user.click(within(dialog).getByRole('button', { name: 'Set Password' }))
+    expect(within(dialog).getByLabelText('Confirm Password')).toHaveAttribute('aria-invalid', 'true')
+    expect(await within(dialog).findByText('Passwords do not match.')).toBeInTheDocument()
 
-    // Fix confirm password and enable lock
+    // Fix confirm password, set password, and enable inactivity lock (instant-applied)
     await user.clear(within(dialog).getByLabelText('Confirm Password'))
     await user.type(within(dialog).getByLabelText('Confirm Password'), 'abcd')
-    await user.click(within(dialog).getByLabelText('Enable Inactivity Lock'))
-    await user.click(within(dialog).getByRole('button', { name: 'Save Lock Settings' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Set Password' }))
+    expect(await within(dialog).findByTestId('lock-settings-status')).toHaveTextContent('Password set')
 
-    expect(await within(dialog).findByTestId('lock-settings-status')).toHaveTextContent(
-      'Lock screen settings saved.'
-    )
+    await user.click(within(dialog).getByLabelText('Inactivity Lock'))
+    await waitFor(() => {
+      expect(api.updateLockSettings).toHaveBeenCalledWith(
+        expect.objectContaining({ isEnabled: true })
+      )
+    })
 
     // Close dialog and click TopBar Lock button
     await user.click(within(dialog).getByRole('button', { name: 'Close settings' }))

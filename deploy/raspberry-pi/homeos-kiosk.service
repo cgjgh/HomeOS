@@ -10,6 +10,7 @@ Group=homeos
 Environment=XDG_RUNTIME_DIR=/run/user/%U
 Environment=WLR_BACKENDS=drm,libinput
 Environment=ELECTRON_OZONE_PLATFORM_HINT=wayland
+EnvironmentFile=-/etc/homeos/kiosk.env
 TTYPath=/dev/tty7
 StandardInput=tty
 StandardOutput=journal

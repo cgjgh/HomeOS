@@ -6,6 +6,42 @@ import { LinuxAdapter } from '@main/system/linuxAdapter'
 import { buildWindowsWlanProfileXml, WindowsAdapter } from '@main/system/windowsAdapter'
 import type { CommandRunner } from '@main/system/types'
 
+const virtualIio = vi.hoisted(() => ({
+  baseDir: '',
+  entries: [] as string[],
+  files: new Map<string, string>()
+}))
+
+vi.mock('node:fs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs')>()
+  const existsSync: typeof actual.existsSync = (p) => {
+    const key = String(p)
+    if (virtualIio.baseDir && (key === virtualIio.baseDir || virtualIio.files.has(key))) {
+      return true
+    }
+    return actual.existsSync(p)
+  }
+  const readdirSync = ((p: Parameters<typeof actual.readdirSync>[0], options?: unknown) => {
+    if (virtualIio.baseDir && String(p) === virtualIio.baseDir) {
+      return [...virtualIio.entries]
+    }
+    return actual.readdirSync(p, options as never)
+  }) as typeof actual.readdirSync
+  const readFileSync = ((p: Parameters<typeof actual.readFileSync>[0], options?: unknown) => {
+    if (virtualIio.baseDir && virtualIio.files.has(String(p))) {
+      return virtualIio.files.get(String(p))!
+    }
+    return actual.readFileSync(p, options as never)
+  }) as typeof actual.readFileSync
+  return {
+    ...actual,
+    default: { ...actual, existsSync, readdirSync, readFileSync },
+    existsSync,
+    readdirSync,
+    readFileSync
+  }
+})
+
 describe('LinuxAdapter', () => {
   it('passes argument arrays to nmcli for Wi-Fi connect and disconnect', async () => {
     const runner = vi.fn<CommandRunner>(async () => ({ stdout: '', stderr: '' }))
@@ -115,6 +151,66 @@ describe('LinuxAdapter', () => {
       expect(runner).toHaveBeenCalledWith('wlopm', ['--off', '*'])
     } finally {
       fs.rmSync(tempBacklight, { recursive: true, force: true })
+    }
+  })
+
+  it('prefers lcd_backlight and keeps low non-zero brightness at step 1 for discrete backlights', async () => {
+    const tempBacklight = fs.mkdtempSync(path.join(os.tmpdir(), 'homeos-dm-bl-'))
+    const rpiDir = path.join(tempBacklight, 'rpi_backlight')
+    const lcdDir = path.join(tempBacklight, 'lcd_backlight')
+    fs.mkdirSync(rpiDir, { recursive: true })
+    fs.mkdirSync(lcdDir, { recursive: true })
+    fs.writeFileSync(path.join(rpiDir, 'max_brightness'), '255', 'utf8')
+    fs.writeFileSync(path.join(rpiDir, 'brightness'), '255', 'utf8')
+    fs.writeFileSync(path.join(lcdDir, 'max_brightness'), '5', 'utf8')
+    fs.writeFileSync(path.join(lcdDir, 'brightness'), '3', 'utf8')
+
+    try {
+      const runner = vi.fn<CommandRunner>(async () => ({ stdout: '', stderr: '' }))
+      const adapter = new LinuxAdapter({ runner, dryRunPower: false, backlightBaseDir: tempBacklight })
+
+      await adapter.setBrightness(5)
+      expect(fs.readFileSync(path.join(lcdDir, 'brightness'), 'utf8')).toBe('1')
+      expect(fs.readFileSync(path.join(rpiDir, 'brightness'), 'utf8')).toBe('255')
+
+      await adapter.setBrightness(0)
+      expect(fs.readFileSync(path.join(lcdDir, 'brightness'), 'utf8')).toBe('0')
+
+      await adapter.setBrightness(100)
+      expect(fs.readFileSync(path.join(lcdDir, 'brightness'), 'utf8')).toBe('5')
+    } finally {
+      fs.rmSync(tempBacklight, { recursive: true, force: true })
+    }
+  })
+
+  it('reads ambient light sensor from IIO input, raw+scale, or falls back to unsupported', async () => {
+    const runner = vi.fn<CommandRunner>(async () => ({ stdout: '', stderr: '' }))
+    const missingAdapter = new LinuxAdapter({
+      runner,
+      iioBaseDir: path.join(os.tmpdir(), 'homeos-iio-does-not-exist')
+    })
+    expect(await missingAdapter.readAmbientLight()).toEqual({ supported: false, lux: null })
+
+    const fakeIioDir = '/fake/sys/bus/iio/devices'
+    virtualIio.baseDir = fakeIioDir
+    virtualIio.entries = ['iio:device0']
+    virtualIio.files.set(path.join(fakeIioDir, 'iio:device0', 'in_illuminance_input'), '142.6\n')
+
+    try {
+      const inputAdapter = new LinuxAdapter({ runner, iioBaseDir: fakeIioDir })
+      expect(await inputAdapter.readAmbientLight()).toEqual({ supported: true, lux: 143 })
+
+      virtualIio.files.clear()
+      virtualIio.files.set(path.join(fakeIioDir, 'iio:device0', 'in_illuminance_raw'), '200\n')
+      virtualIio.files.set(path.join(fakeIioDir, 'iio:device0', 'in_illuminance_scale'), '0.25\n')
+      expect(await inputAdapter.readAmbientLight()).toEqual({ supported: true, lux: 50 })
+
+      const hwState = await inputAdapter.getHardwareState()
+      expect(hwState.ambientLight).toEqual({ supported: true, lux: 50 })
+    } finally {
+      virtualIio.baseDir = ''
+      virtualIio.entries = []
+      virtualIio.files.clear()
     }
   })
 })

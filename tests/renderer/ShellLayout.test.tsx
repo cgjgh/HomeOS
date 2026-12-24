@@ -116,7 +116,7 @@ describe('ShellLayout', () => {
     const header = await screen.findByRole('banner')
     expect(header).toHaveClass('app-drag')
 
-    await user.click(screen.getByRole('button', { name: 'App Settings' }))
+    await user.click(screen.getByRole('button', { name: 'Settings' }))
     await screen.findByRole('button', { name: 'Close settings' })
     expect(header).not.toHaveClass('app-drag')
 

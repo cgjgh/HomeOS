@@ -46,17 +46,22 @@ test.describe('System Telemetry, Network, Power & Hardware Controls', () => {
 
     try {
       const page = await app.firstWindow()
-      await page.getByTestId('sidebar').getByRole('button', { name: 'Network Settings' }).click()
+      await page.getByTestId('sidebar').getByRole('button', { name: 'Settings' }).click()
+      const settingsDialog = page.getByTestId('app-settings-dialog')
+      await settingsDialog.getByRole('tab', { name: 'Device' }).click()
+      await settingsDialog.getByRole('button', { name: 'Network' }).click()
       const dialog = page.getByTestId('network-settings-dialog')
       await expect(dialog).toBeVisible()
 
       // Wait for host interfaces to finish loading
-      await expect(dialog.getByRole('button', { name: 'static' })).toBeVisible({ timeout: 10000 })
-      await dialog.getByRole('button', { name: 'static' }).click()
-      await dialog.getByLabel('IP Address').fill('999.999.1.1')
+      await expect(dialog.getByRole('button', { name: 'Static' })).toBeVisible({ timeout: 10000 })
+      await dialog.getByRole('button', { name: 'Static' }).click()
+      const ipInput = dialog.getByLabel('IP Address')
+      await ipInput.fill('999.999.1.1')
       await dialog.getByRole('button', { name: 'Apply IP Settings' }).click()
 
-      await expect(dialog.getByTestId('network-status')).toContainText('valid IPv4')
+      await expect(ipInput).toHaveAttribute('aria-invalid', 'true')
+      await expect(dialog.getByText(/valid IPv4/i)).toBeVisible()
     } finally {
       await app.close()
       removeDirSafe(userDataDir)
@@ -74,9 +79,10 @@ test.describe('System Telemetry, Network, Power & Hardware Controls', () => {
       await expect(dialog).toBeVisible()
 
       await dialog.getByRole('button', { name: 'Reboot Device' }).click()
-      await expect(dialog.getByTestId('power-confirm-box')).toBeVisible()
+      const confirmDialog = page.getByRole('alertdialog')
+      await expect(confirmDialog).toHaveAttribute('data-testid', 'confirm-dialog')
 
-      await dialog.getByRole('button', { name: 'Confirm Reboot' }).click()
+      await confirmDialog.getByRole('button', { name: 'Confirm Reboot' }).click()
       await expect(dialog.getByTestId('power-status')).toContainText('Simulated reboot')
     } finally {
       await app.close()

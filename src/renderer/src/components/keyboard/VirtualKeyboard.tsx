@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { Icon } from '@iconify/react'
 import type { KeyboardScale } from '@shared/schemas'
 import type { KeyboardLayout } from '@shared/keyboardSchemas'
@@ -121,6 +122,28 @@ export function VirtualKeyboard({
   const setLayout = useKeyboardStore((s) => s.setLayout)
   const hide = useKeyboardStore((s) => s.hide)
   const scale = useAppStore((s) => s.settings.keyboardScale)
+  const sectionRef = useRef<HTMLElement | null>(null)
+
+  // Publish the rendered keyboard height so dialogs can size themselves above it.
+  useEffect(() => {
+    const el = sectionRef.current
+    if (!visible || !el) return
+    const root = document.documentElement
+    const publish = (): void => {
+      const height = el.getBoundingClientRect().height
+      if (height > 0) root.style.setProperty('--vk-height', `${Math.ceil(height)}px`)
+    }
+    publish()
+    if (typeof ResizeObserver === 'undefined') {
+      return () => root.style.removeProperty('--vk-height')
+    }
+    const observer = new ResizeObserver(publish)
+    observer.observe(el)
+    return () => {
+      observer.disconnect()
+      root.style.removeProperty('--vk-height')
+    }
+  }, [visible, scale, layout])
 
   if (!visible) return null
 
@@ -129,6 +152,7 @@ export function VirtualKeyboard({
 
   return (
     <section
+      ref={sectionRef}
       data-testid="virtual-keyboard"
       data-layout={layout}
       data-target={targetMode ?? 'none'}

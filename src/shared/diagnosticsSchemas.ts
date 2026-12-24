@@ -45,6 +45,7 @@ export interface DiagnosticsReport {
     heapTotal: number
   }
   warmViewCount: number
+  lowMemoryMode?: boolean
   logFilePath: string
   recentLogs: string[]
 }

@@ -1,130 +1,110 @@
-import { useEffect, useRef, useState } from 'react'
-import * as Dialog from '@radix-ui/react-dialog'
-import * as Switch from '@radix-ui/react-switch'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '@iconify/react'
-import {
-  isAllowedServiceUrl,
-  normalizeIconName,
-  slugifyId,
-  type Service,
-  type ServiceGroup,
-  type ServicesConfig,
-  type ServicesValidationResult
-} from '@shared/servicesSchemas'
+import type { Service, ServiceGroup, ServicesConfig, ServicesValidationResult } from '@shared/servicesSchemas'
 import { cn } from '@/lib/cn'
-import { IconPicker } from '@/components/settings/IconPicker'
 import { useAppStore } from '@/stores/useAppStore'
 import { useServicesStore } from '@/stores/useServicesStore'
-import { useKeyboardStore } from '@/stores/useKeyboardStore'
-import { VirtualKeyboard } from '@/components/keyboard/VirtualKeyboard'
+import {
+  Button,
+  SettingsDialogShell,
+  StatusBanner,
+  TabPanel,
+  Tabs,
+  UnsavedChip,
+  useConfirm,
+  useDiscardChangesGuard,
+  type StatusMessage
+} from '@/components/settings/SettingsUI'
+import { GroupList } from '@/components/settings/serviceManager/GroupList'
+import { GroupEditor, ServiceEditor } from '@/components/settings/serviceManager/ServiceEditor'
+import { YamlEditor } from '@/components/settings/serviceManager/YamlEditor'
+import {
+  cloneConfig,
+  configsEqual,
+  createGroup,
+  createService,
+  defaultSelection,
+  moveItem,
+  normalizeDraft,
+  reconcileSelection,
+  serializeDraftYaml,
+  validateDraft,
+  type Selection
+} from '@/components/settings/serviceManager/draftUtils'
 
 type EditorTab = 'visual' | 'yaml'
 
-function cloneConfig(config: ServicesConfig): ServicesConfig {
-  return {
-    groups: config.groups.map((group) => ({
-      ...group,
-      services: group.services.map((service) => ({ ...service }))
-    }))
-  }
-}
+const TAB_PREFIX = 'service-manager'
+const EDITOR_TABS = [
+  { id: 'visual' as const, label: 'Visual Editor', icon: 'lucide:layout-grid' },
+  { id: 'yaml' as const, label: 'YAML Editor', icon: 'lucide:file-code-2' }
+]
 
-function makeUniqueTempId(prefix: string, existing: Set<string>): string {
-  const id = slugifyId(prefix)
-  if (!existing.has(id)) return id
-  let i = 2
-  while (existing.has(`${id}-${i}`)) i++
-  return `${id}-${i}`
-}
-
-function validateDraftConfig(draft: ServicesConfig): string | null {
-  const groupNames = new Set<string>()
-  for (const group of draft.groups) {
-    const trimmedGroup = group.name.trim()
-    if (!trimmedGroup) return 'Every group must have a name.'
-    const lowerGroup = trimmedGroup.toLowerCase()
-    if (groupNames.has(lowerGroup)) return `Duplicate group name "${trimmedGroup}".`
-    groupNames.add(lowerGroup)
-
-    const serviceNames = new Set<string>()
-    for (const service of group.services) {
-      const trimmedName = service.name.trim()
-      if (!trimmedName) return `Group "${trimmedGroup}": every service must have a name.`
-      const lowerName = trimmedName.toLowerCase()
-      if (serviceNames.has(lowerName)) {
-        return `Group "${trimmedGroup}": duplicate service name "${trimmedName}".`
-      }
-      serviceNames.add(lowerName)
-
-      if (!isAllowedServiceUrl(service.url)) {
-        return `Service "${trimmedName}": URL must start with http:// or https://.`
-      }
-    }
-  }
-  return null
-}
-
-function moveItem<T>(items: T[], fromIndex: number, direction: -1 | 1): T[] {
-  const toIndex = fromIndex + direction
-  if (toIndex < 0 || toIndex >= items.length) return items
-  const next = [...items]
-  const [moved] = next.splice(fromIndex, 1)
-  next.splice(toIndex, 0, moved)
-  return next
-}
-
+/**
+ * Draft + Save editor for services.yaml.
+ *
+ * The Visual and YAML tabs share one source of truth: switching Visual → YAML serialises the
+ * draft, switching YAML → Visual parses the YAML (blocked with an inline error when invalid).
+ * "Save Changes" always saves the active tab's content.
+ */
 export function ServiceManagerDialog(): React.JSX.Element {
-  const activeDialog = useAppStore((s) => s.activeDialog)
+  const open = useAppStore((s) => s.activeDialog === 'service-manager')
   const closeDialog = useAppStore((s) => s.closeDialog)
-  const kbVisible = useKeyboardStore((s) => s.visible)
 
   const config = useServicesStore((s) => s.config)
   const rawYaml = useServicesStore((s) => s.rawYaml)
   const filePath = useServicesStore((s) => s.filePath)
   const saving = useServicesStore((s) => s.saving)
-  const storeError = useServicesStore((s) => s.error)
   const saveConfig = useServicesStore((s) => s.saveConfig)
   const saveRawYaml = useServicesStore((s) => s.saveRawYaml)
   const validateYaml = useServicesStore((s) => s.validateYaml)
   const resetServices = useServicesStore((s) => s.resetServices)
 
-  const open = activeDialog === 'service-manager'
+  const { confirm, confirmDialog } = useConfirm()
 
   const [tab, setTab] = useState<EditorTab>('visual')
   const [draft, setDraft] = useState<ServicesConfig>(() => cloneConfig(config))
-  const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null)
-  const [selectedServiceId, setSelectedServiceId] = useState<string | null>(null)
-  const [visualStatus, setVisualStatus] = useState<{ type: 'success' | 'error'; message: string } | null>(null)
+  const [selection, setSelection] = useState<Selection>(null)
+  /** Narrow screens show either the list or the editor (master/detail). */
+  const [mobileView, setMobileView] = useState<'list' | 'detail'>('list')
+  const [status, setStatus] = useState<StatusMessage>(null)
+  const [resetting, setResetting] = useState(false)
+  const [switchingTab, setSwitchingTab] = useState(false)
 
   const [yamlText, setYamlText] = useState('')
   const [yamlValidation, setYamlValidation] = useState<ServicesValidationResult | null>(null)
   const [yamlValidating, setYamlValidating] = useState(false)
-  const [yamlStatus, setYamlStatus] = useState<{ type: 'success' | 'error'; message: string } | null>(null)
+  const [yamlNotice, setYamlNotice] = useState<StatusMessage>(null)
   const validationSeqRef = useRef(0)
   const wasOpenRef = useRef(false)
 
-  // Reset local editor draft & active tab only when dialog transitions closed -> open
+  /** Replace both editors with the store's saved state (after open / save / reset). */
+  const loadFromStore = (keepSelection: boolean): void => {
+    const latest = useServicesStore.getState()
+    const next = cloneConfig(latest.config)
+    setDraft(next)
+    setSelection((current) => (keepSelection ? reconcileSelection(next, current) : defaultSelection(next)))
+    setYamlText(latest.rawYaml)
+    setYamlValidation(null)
+    setYamlNotice(null)
+  }
+
+  // Reset the editor only on the closed -> open transition.
   useEffect(() => {
     if (open && !wasOpenRef.current) {
-      const nextDraft = cloneConfig(config)
-      setDraft(nextDraft)
-      setSelectedGroupId(nextDraft.groups[0]?.id ?? null)
-      setSelectedServiceId(nextDraft.groups[0]?.services[0]?.id ?? null)
-      setVisualStatus(null)
-      setYamlText(rawYaml)
-      setYamlValidation(null)
-      setYamlStatus(null)
+      loadFromStore(false)
+      setStatus(null)
       setTab('visual')
+      setMobileView('list')
     }
     wasOpenRef.current = open
-  }, [open, config, rawYaml])
+  }, [open])
 
-  // Debounced live YAML validation when on YAML tab
+  // Debounced live YAML validation on the YAML tab.
   useEffect(() => {
     if (!open || tab !== 'yaml') return
     const seq = ++validationSeqRef.current
     setYamlValidating(true)
-
     const timer = window.setTimeout(async () => {
       const result = await validateYaml(yamlText)
       if (validationSeqRef.current === seq) {
@@ -132,877 +112,419 @@ export function ServiceManagerDialog(): React.JSX.Element {
         setYamlValidating(false)
       }
     }, 200)
-
     return () => window.clearTimeout(timer)
   }, [open, tab, yamlText, validateYaml])
 
-  const selectedGroup: ServiceGroup | null =
-    draft.groups.find((g) => g.id === selectedGroupId) ?? draft.groups[0] ?? null
+  const draftValidation = useMemo(() => validateDraft(draft), [draft])
+  const visualDirty = !configsEqual(draft, config)
+  const yamlDirty = yamlText !== rawYaml
+  const isDirty = tab === 'visual' ? visualDirty : yamlDirty
+  const guardClose = useDiscardChangesGuard(isDirty, confirm)
 
+  const selectedGroup: ServiceGroup | null = selection
+    ? (draft.groups.find((g) => g.id === selection.groupId) ?? null)
+    : null
   const selectedService: Service | null =
-    selectedGroup?.services.find((s) => s.id === selectedServiceId) ??
-    selectedGroup?.services[0] ??
-    null
+    selection?.kind === 'service'
+      ? (selectedGroup?.services.find((s) => s.id === selection.serviceId) ?? null)
+      : null
 
-  const visualValidationError = validateDraftConfig(draft)
+  // ---- Draft mutations -----------------------------------------------------
 
-  const updateGroup = (groupId: string, updater: (group: ServiceGroup) => ServiceGroup): void => {
-    setVisualStatus(null)
-    setDraft((prev) => ({
-      groups: prev.groups.map((g) => (g.id === groupId ? updater(g) : g))
+  const mutate = (updater: (prev: ServicesConfig) => ServicesConfig): void => {
+    setStatus(null)
+    setDraft(updater)
+  }
+
+  const updateGroup = (groupId: string, patch: Partial<ServiceGroup>): void =>
+    mutate((prev) => ({ groups: prev.groups.map((g) => (g.id === groupId ? { ...g, ...patch } : g)) }))
+
+  const updateService = (groupId: string, serviceId: string, patch: Partial<Service>): void =>
+    mutate((prev) => ({
+      groups: prev.groups.map((g) =>
+        g.id === groupId
+          ? { ...g, services: g.services.map((s) => (s.id === serviceId ? { ...s, ...patch } : s)) }
+          : g
+      )
     }))
+
+  const select = (next: Selection): void => {
+    setSelection(next)
+    setMobileView('detail')
   }
 
   const handleAddGroup = (): void => {
-    setVisualStatus(null)
-    const usedIds = new Set(draft.groups.map((g) => g.id))
-    const usedNames = new Set(draft.groups.map((g) => g.name.toLowerCase()))
-    let name = 'New Group'
-    let counter = 2
-    while (usedNames.has(name.toLowerCase())) {
-      name = `New Group ${counter++}`
-    }
-    const newGroup: ServiceGroup = {
-      id: makeUniqueTempId(name, usedIds),
-      name,
-      icon: 'mdi:folder',
-      services: []
-    }
-    setDraft((prev) => ({ groups: [...prev.groups, newGroup] }))
-    setSelectedGroupId(newGroup.id)
-    setSelectedServiceId(null)
+    const group = createGroup(draft)
+    mutate((prev) => ({ groups: [...prev.groups, group] }))
+    select({ kind: 'group', groupId: group.id })
   }
 
-  const handleDeleteGroup = (groupId: string): void => {
-    setVisualStatus(null)
-    setDraft((prev) => {
-      const nextGroups = prev.groups.filter((g) => g.id !== groupId)
-      if (selectedGroup?.id === groupId) {
-        setSelectedGroupId(nextGroups[0]?.id ?? null)
-        setSelectedServiceId(nextGroups[0]?.services[0]?.id ?? null)
-      }
-      return { groups: nextGroups }
+  const handleAddService = (groupId: string): void => {
+    const group = draft.groups.find((g) => g.id === groupId)
+    if (!group) return
+    const service = createService(draft, group)
+    updateGroup(groupId, { services: [...group.services, service] })
+    select({ kind: 'service', groupId, serviceId: service.id })
+  }
+
+  const handleDeleteGroup = async (group: ServiceGroup): Promise<void> => {
+    const count = group.services.length
+    const ok = await confirm({
+      title: `Delete group "${group.name || 'Untitled'}"?`,
+      message:
+        count > 0
+          ? `This also deletes its ${count} ${count === 1 ? 'service' : 'services'}. Nothing is written until you save.`
+          : 'Nothing is written until you save.',
+      confirmLabel: 'Delete Group',
+      tone: 'danger'
     })
+    if (!ok) return
+    const next = { groups: draft.groups.filter((g) => g.id !== group.id) }
+    mutate(() => next)
+    setSelection(defaultSelection(next))
+    setMobileView('list')
   }
 
-  const handleMoveGroup = (index: number, direction: -1 | 1): void => {
-    setVisualStatus(null)
-    setDraft((prev) => ({ groups: moveItem(prev.groups, index, direction) }))
-  }
-
-  const handleAddService = (): void => {
-    if (!selectedGroup) return
-    setVisualStatus(null)
-    const usedIds = new Set(draft.groups.flatMap((g) => g.services.map((s) => s.id)))
-    const usedNames = new Set(selectedGroup.services.map((s) => s.name.toLowerCase()))
-    let name = 'New Service'
-    let counter = 2
-    while (usedNames.has(name.toLowerCase())) {
-      name = `New Service ${counter++}`
-    }
-    const newService: Service = {
-      id: makeUniqueTempId(`${selectedGroup.id}-${name}`, usedIds),
-      name,
-      url: 'https://example.com',
-      icon: 'mdi:application',
-      description: '',
-      pinned: false,
-      zoomFactor: 1,
-      refreshIntervalSec: 0
-    }
-    updateGroup(selectedGroup.id, (g) => ({
-      ...g,
-      services: [...g.services, newService]
-    }))
-    setSelectedServiceId(newService.id)
-  }
-
-  const handleDeleteService = (groupId: string, serviceId: string): void => {
-    setVisualStatus(null)
-    updateGroup(groupId, (g) => {
-      const nextServices = g.services.filter((s) => s.id !== serviceId)
-      if (selectedService?.id === serviceId) {
-        setSelectedServiceId(nextServices[0]?.id ?? null)
-      }
-      return { ...g, services: nextServices }
+  const handleDeleteService = async (groupId: string, service: Service): Promise<void> => {
+    const ok = await confirm({
+      title: `Delete service "${service.name || 'Untitled'}"?`,
+      message: 'The service is removed from its group. Nothing is written until you save.',
+      confirmLabel: 'Delete Service',
+      tone: 'danger'
     })
+    if (!ok) return
+    const group = draft.groups.find((g) => g.id === groupId)
+    if (!group) return
+    updateGroup(groupId, { services: group.services.filter((s) => s.id !== service.id) })
+    setSelection({ kind: 'group', groupId })
   }
 
-  const handleMoveService = (groupId: string, index: number, direction: -1 | 1): void => {
-    setVisualStatus(null)
-    updateGroup(groupId, (g) => ({
-      ...g,
-      services: moveItem(g.services, index, direction)
-    }))
-  }
+  // ---- Tabs (single source of truth) ---------------------------------------
 
-  const handleUpdateService = (groupId: string, serviceId: string, patch: Partial<Service>): void => {
-    updateGroup(groupId, (g) => ({
-      ...g,
-      services: g.services.map((s) => (s.id === serviceId ? { ...s, ...patch } : s))
-    }))
-  }
-
-  const handleSaveVisual = async (): Promise<void> => {
-    const error = validateDraftConfig(draft)
-    if (error) {
-      setVisualStatus({ type: 'error', message: error })
+  const handleTabChange = async (next: EditorTab): Promise<void> => {
+    if (next === tab || switchingTab) return
+    setStatus(null)
+    if (next === 'yaml') {
+      setYamlText(visualDirty ? serializeDraftYaml(normalizeDraft(draft)) : rawYaml)
+      setYamlValidation(null)
+      setYamlNotice(null)
+      setTab('yaml')
       return
     }
-    const normalized: ServicesConfig = {
-      groups: draft.groups.map((group) => ({
-        ...group,
-        name: group.name.trim(),
-        icon: normalizeIconName(group.icon),
-        services: group.services.map((service) => ({
-          ...service,
-          name: service.name.trim(),
-          url: service.url.trim(),
-          icon: normalizeIconName(service.icon)
-        }))
-      }))
-    }
-    const ok = await saveConfig(normalized)
-    if (ok) {
-      const latest = useServicesStore.getState()
-      setDraft(cloneConfig(latest.config))
-      setYamlText(latest.rawYaml)
-      setVisualStatus({ type: 'success', message: 'Services saved successfully.' })
+
+    let nextDraft: ServicesConfig
+    if (!yamlDirty) {
+      nextDraft = cloneConfig(config)
     } else {
-      setVisualStatus({
+      setSwitchingTab(true)
+      const result = await validateYaml(yamlText)
+      setSwitchingTab(false)
+      if (!result?.valid || !result.data) {
+        if (result) setYamlValidation(result)
+        setYamlNotice({
+          type: 'error',
+          message: 'Fix the YAML errors before switching to the Visual Editor.'
+        })
+        return
+      }
+      nextDraft = cloneConfig(result.data)
+    }
+    setDraft(nextDraft)
+    setSelection((current) => reconcileSelection(nextDraft, current))
+    setYamlNotice(null)
+    setTab('visual')
+  }
+
+  // ---- Save / reset / import -----------------------------------------------
+
+  const handleSave = async (): Promise<void> => {
+    setStatus(null)
+    let ok: boolean
+    let successMessage: string
+    if (tab === 'visual') {
+      if (draftValidation.messages.length > 0) return
+      ok = await saveConfig(normalizeDraft(draft))
+      successMessage = 'Services saved successfully.'
+    } else {
+      const validation = await validateYaml(yamlText)
+      setYamlValidation(validation)
+      if (!validation?.valid) {
+        setStatus({ type: 'error', message: validation?.error ?? 'Fix YAML errors before saving.' })
+        return
+      }
+      ok = await saveRawYaml(yamlText)
+      successMessage = 'services.yaml saved successfully.'
+    }
+    if (ok) {
+      loadFromStore(true)
+      setStatus({ type: 'success', message: successMessage })
+    } else {
+      setStatus({
         type: 'error',
         message: useServicesStore.getState().error ?? 'Failed to save services.'
       })
     }
   }
 
-  const handleValidateYamlNow = async (): Promise<void> => {
-    const seq = ++validationSeqRef.current
-    setYamlValidating(true)
-    const result = await validateYaml(yamlText)
-    if (validationSeqRef.current === seq) {
-      setYamlValidation(result)
-      setYamlValidating(false)
-    }
-  }
-
-  const handleSaveYaml = async (): Promise<void> => {
-    const validation = await validateYaml(yamlText)
-    setYamlValidation(validation)
-    if (!validation || !validation.valid) {
-      setYamlStatus({
-        type: 'error',
-        message: validation?.error ?? 'Fix YAML errors before saving.'
-      })
-      return
-    }
-    const ok = await saveRawYaml(yamlText)
-    if (ok) {
-      const latest = useServicesStore.getState()
-      const nextDraft = cloneConfig(latest.config)
-      setDraft(nextDraft)
-      setSelectedGroupId(nextDraft.groups[0]?.id ?? null)
-      setSelectedServiceId(nextDraft.groups[0]?.services[0]?.id ?? null)
-      setYamlText(latest.rawYaml)
-      setYamlStatus({ type: 'success', message: 'services.yaml saved successfully.' })
-    } else {
-      setYamlStatus({
-        type: 'error',
-        message: useServicesStore.getState().error ?? 'Failed to save services.yaml.'
-      })
-    }
-  }
-
   const handleResetDefaults = async (): Promise<void> => {
-    const ok = await resetServices()
-    if (ok) {
-      const latest = useServicesStore.getState()
-      const nextDraft = cloneConfig(latest.config)
-      setDraft(nextDraft)
-      setSelectedGroupId(nextDraft.groups[0]?.id ?? null)
-      setSelectedServiceId(nextDraft.groups[0]?.services[0]?.id ?? null)
-      setYamlText(latest.rawYaml)
-      setVisualStatus({ type: 'success', message: 'Restored starter catalog defaults.' })
-      setYamlStatus({ type: 'success', message: 'Restored starter catalog defaults.' })
+    const ok = await confirm({
+      title: 'Reset services to defaults?',
+      message:
+        'services.yaml will be replaced with the starter catalog. All your groups and services — including unsaved changes — will be lost.',
+      confirmLabel: 'Reset Services',
+      tone: 'danger'
+    })
+    if (!ok) return
+    setStatus(null)
+    setResetting(true)
+    const done = await resetServices()
+    setResetting(false)
+    if (done) {
+      loadFromStore(false)
+      setMobileView('list')
+      setStatus({ type: 'success', message: 'Restored starter catalog defaults.' })
+    } else {
+      setStatus({
+        type: 'error',
+        message: useServicesStore.getState().error ?? 'Failed to reset services.'
+      })
     }
+  }
+
+  const handleRevertYaml = async (): Promise<void> => {
+    const ok = await confirm({
+      title: 'Discard YAML changes?',
+      message: 'The editor will be reset to the saved services.yaml. Your edits will be lost.',
+      confirmLabel: 'Reset to Saved',
+      tone: 'warning'
+    })
+    if (!ok) return
+    setStatus(null)
+    setYamlNotice(null)
+    setYamlText(rawYaml)
   }
 
   const handleImportYaml = async (): Promise<void> => {
+    if (yamlDirty) {
+      const ok = await confirm({
+        title: 'Replace editor contents?',
+        message: 'Importing a file replaces the YAML in the editor. Your current edits will be lost.',
+        confirmLabel: 'Import File',
+        tone: 'warning'
+      })
+      if (!ok) return
+    }
+    setStatus(null)
     const res = await window.homeos?.importServicesFile()
-    if (!res) return
+    if (!res) {
+      setYamlNotice({ type: 'error', message: 'Importing files is not available.' })
+      return
+    }
     if (!res.ok) {
-      setYamlStatus({ type: 'error', message: res.error.message })
+      setYamlNotice({ type: 'error', message: res.error.message })
       return
     }
     if (res.data.canceled || !res.data.rawYaml) return
-    setTab('yaml')
     setYamlText(res.data.rawYaml)
-    if (res.data.validation) {
-      setYamlValidation(res.data.validation)
-      setYamlStatus(
-        res.data.validation.valid
-          ? { type: 'success', message: `Imported ${res.data.filePath ?? 'YAML'}. Review and click Save YAML.` }
-          : { type: 'error', message: res.data.validation.error ?? 'Imported YAML has validation errors.' }
-      )
-    }
+    const validation = res.data.validation
+    if (validation) setYamlValidation(validation)
+    setYamlNotice(
+      validation && !validation.valid
+        ? { type: 'error', message: validation.error ?? 'Imported YAML has validation errors.' }
+        : { type: 'info', message: `Imported ${res.data.filePath ?? 'YAML'}. Review it, then tap Save Changes.` }
+    )
   }
 
+  const handleCancel = async (): Promise<void> => {
+    if (await guardClose()) closeDialog()
+  }
+
+  // ---- Render --------------------------------------------------------------
+
+  const validationSummary: StatusMessage =
+    tab === 'visual' && draftValidation.messages.length > 0
+      ? {
+          type: 'error',
+          message:
+            draftValidation.messages.length > 1
+              ? `${draftValidation.messages[0]} (+${draftValidation.messages.length - 1} more)`
+              : draftValidation.messages[0]
+        }
+      : null
+
+  const saveDisabled =
+    !isDirty ||
+    saving ||
+    resetting ||
+    (tab === 'visual'
+      ? draftValidation.messages.length > 0
+      : yamlValidating || (yamlValidation !== null && !yamlValidation.valid))
+
   return (
-    <Dialog.Root open={open} onOpenChange={(nextOpen) => !nextOpen && closeDialog()}>
-      <Dialog.Portal>
-        <Dialog.Overlay className="app-no-drag fixed inset-0 z-40 bg-black/60 backdrop-blur-xs" />
-        <Dialog.Content
-          data-testid="service-manager-dialog"
-          onPointerDownOutside={(e) => {
-            if (e.target instanceof Element && e.target.closest('[data-testid="virtual-keyboard"]')) {
-              e.preventDefault()
-            }
-          }}
-          onInteractOutside={(e) => {
-            if (e.target instanceof Element && e.target.closest('[data-testid="virtual-keyboard"]')) {
-              e.preventDefault()
-            }
-          }}
-          className={cn(
-            'app-no-drag fixed left-1/2 z-50 flex w-[min(95vw,980px)] -translate-x-1/2 flex-col overflow-hidden rounded-2xl border shadow-2xl outline-none',
-            kbVisible
-              ? 'top-3 h-[calc(100vh-300px)]'
-              : 'top-1/2 h-[min(88vh,760px)] -translate-y-1/2'
-          )}
-          style={{
-            backgroundColor: 'var(--bg-surface)',
-            borderColor: 'var(--border-subtle)',
-            color: 'var(--text-primary)'
-          }}
-        >
-          {/* Header */}
-          <div
-            className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b px-6 py-4"
-            style={{ borderColor: 'var(--border-subtle)' }}
+    <SettingsDialogShell
+      dialogId="service-manager"
+      title="Service Manager"
+      description={filePath || 'Edit dashboard groups and services'}
+      icon="lucide:layers"
+      closeLabel="Close service manager"
+      testId="service-manager-dialog"
+      size="xl"
+      fixedHeight
+      withKeyboard
+      scrollBody={false}
+      onBeforeClose={guardClose}
+      headerExtra={<UnsavedChip show={isDirty} />}
+      footer={
+        <div className="flex w-full flex-wrap items-center gap-2">
+          <Button
+            variant="danger"
+            icon="lucide:rotate-ccw"
+            loading={resetting}
+            disabled={saving}
+            onClick={() => void handleResetDefaults()}
           >
-            <div className="flex items-center gap-2.5">
-              <Icon icon="lucide:layers" className="h-5 w-5" style={{ color: 'var(--accent)' }} />
-              <div>
-                <Dialog.Title className="text-lg font-semibold leading-tight">
-                  Service Manager
-                </Dialog.Title>
-                {filePath && (
-                  <p className="max-w-md truncate text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                    {filePath}
+            Reset Defaults
+          </Button>
+          <span className="flex-1" />
+          <Button variant="secondary" onClick={() => void handleCancel()}>
+            Cancel
+          </Button>
+          <Button
+            variant="primary"
+            icon="lucide:save"
+            loading={saving}
+            disabled={saveDisabled}
+            onClick={() => void handleSave()}
+          >
+            Save Changes
+          </Button>
+        </div>
+      }
+    >
+      <div className="flex shrink-0 items-center gap-3 border-b px-4 py-2" style={{ borderColor: 'var(--border-subtle)' }}>
+        <Tabs
+          tabs={EDITOR_TABS}
+          value={tab}
+          onChange={(next) => void handleTabChange(next)}
+          idPrefix={TAB_PREFIX}
+          ariaLabel="Service editor mode"
+        />
+        {switchingTab && (
+          <Icon icon="lucide:loader-2" className="h-4 w-4 animate-spin" role="img" aria-label="Checking YAML" />
+        )}
+      </div>
+
+      {tab === 'visual' ? (
+        <TabPanel idPrefix={TAB_PREFIX} tabId="visual" className="flex min-h-0 flex-1 flex-col">
+          <div className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[minmax(260px,320px)_1fr]">
+            <aside
+              aria-label="Groups and services"
+              className={cn(
+                'min-h-0 flex-col md:flex md:border-r',
+                mobileView === 'list' ? 'flex' : 'hidden'
+              )}
+              style={{ borderColor: 'var(--border-subtle)' }}
+            >
+              <GroupList
+                draft={draft}
+                selection={selection}
+                invalidIds={draftValidation.invalidIds}
+                onSelect={select}
+                onAddGroup={handleAddGroup}
+                onAddService={handleAddService}
+                onMoveGroup={(index, dir) => mutate((prev) => ({ groups: moveItem(prev.groups, index, dir) }))}
+                onMoveService={(groupId, index, dir) => {
+                  const group = draft.groups.find((g) => g.id === groupId)
+                  if (group) updateGroup(groupId, { services: moveItem(group.services, index, dir) })
+                }}
+              />
+            </aside>
+
+            <section
+              aria-label="Editor"
+              className={cn('min-h-0 flex-col md:flex', mobileView === 'detail' ? 'flex' : 'hidden')}
+            >
+              <div
+                className="flex shrink-0 items-center gap-2 border-b px-3 py-1.5"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                <Button
+                  variant="ghost"
+                  icon="lucide:chevron-left"
+                  className="md:hidden"
+                  onClick={() => setMobileView('list')}
+                >
+                  All groups
+                </Button>
+                <p className="min-w-0 truncate px-1 text-xs" style={{ color: 'var(--text-muted)' }}>
+                  {selectedGroup ? (
+                    <>
+                      {selectedGroup.name || 'Untitled group'}
+                      {selectedService && <> › {selectedService.name || 'Untitled service'}</>}
+                    </>
+                  ) : (
+                    'Nothing selected'
+                  )}
+                </p>
+              </div>
+
+              <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto overscroll-contain p-5">
+                {selectedService && selectedGroup ? (
+                  <ServiceEditor
+                    key={selectedService.id}
+                    service={selectedService}
+                    fieldErrors={draftValidation.fields}
+                    onChange={(patch) => updateService(selectedGroup.id, selectedService.id, patch)}
+                    onDelete={() => void handleDeleteService(selectedGroup.id, selectedService)}
+                  />
+                ) : selectedGroup ? (
+                  <GroupEditor
+                    key={selectedGroup.id}
+                    group={selectedGroup}
+                    fieldErrors={draftValidation.fields}
+                    onChange={(patch) => updateGroup(selectedGroup.id, patch)}
+                    onAddService={() => handleAddService(selectedGroup.id)}
+                    onDelete={() => void handleDeleteGroup(selectedGroup)}
+                  />
+                ) : (
+                  <p className="m-auto text-center text-sm" style={{ color: 'var(--text-muted)' }}>
+                    Select or create a group to edit its services.
                   </p>
                 )}
               </div>
-            </div>
-
-            <div className="flex items-center gap-3">
-              <div
-                role="tablist"
-                aria-label="Service editor mode"
-                className="flex rounded-xl border p-1"
-                style={{
-                  backgroundColor: 'var(--bg-elevated)',
-                  borderColor: 'var(--border-subtle)'
-                }}
-              >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={tab === 'visual'}
-                  onClick={() => setTab('visual')}
-                  className={cn(
-                    'flex h-9 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-colors',
-                    tab === 'visual' ? 'bg-[var(--accent)] text-white' : 'hover:bg-[var(--bg-hover)]'
-                  )}
-                >
-                  <Icon icon="lucide:layout-grid" className="h-3.5 w-3.5" />
-                  Visual Editor
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={tab === 'yaml'}
-                  onClick={() => setTab('yaml')}
-                  className={cn(
-                    'flex h-9 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-colors',
-                    tab === 'yaml' ? 'bg-[var(--accent)] text-white' : 'hover:bg-[var(--bg-hover)]'
-                  )}
-                >
-                  <Icon icon="lucide:file-code-2" className="h-3.5 w-3.5" />
-                  YAML Editor
-                </button>
-              </div>
-
-              <Dialog.Close asChild>
-                <button
-                  type="button"
-                  aria-label="Close service manager"
-                  className="touch-target flex cursor-pointer items-center justify-center rounded-lg hover:bg-[var(--bg-hover)]"
-                >
-                  <Icon icon="lucide:x" className="h-5 w-5" />
-                </button>
-              </Dialog.Close>
-            </div>
+            </section>
           </div>
+        </TabPanel>
+      ) : (
+        <TabPanel idPrefix={TAB_PREFIX} tabId="yaml" className="flex min-h-0 flex-1 flex-col">
+          <YamlEditor
+            value={yamlText}
+            onChange={(next) => {
+              setStatus(null)
+              setYamlNotice(null)
+              setYamlText(next)
+            }}
+            validation={yamlValidation}
+            validating={yamlValidating}
+            notice={yamlNotice}
+            onImport={() => void handleImportYaml()}
+            onRevert={() => void handleRevertYaml()}
+            canRevert={yamlDirty}
+          />
+        </TabPanel>
+      )}
 
-          {/* Body */}
-          {tab === 'visual' ? (
-            <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-              <div className="grid min-h-0 flex-1 grid-cols-1 divide-y overflow-hidden md:grid-cols-[260px_1fr] md:divide-x md:divide-y-0" style={{ borderColor: 'var(--border-subtle)' }}>
-                {/* Groups column */}
-                <div className="flex min-h-0 flex-col gap-2 overflow-y-auto p-4" style={{ borderColor: 'var(--border-subtle)' }}>
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-xs font-semibold tracking-wider uppercase" style={{ color: 'var(--text-muted)' }}>
-                      Groups ({draft.groups.length})
-                    </h3>
-                    <button
-                      type="button"
-                      onClick={handleAddGroup}
-                      className="flex h-8 cursor-pointer items-center gap-1 rounded-lg px-2.5 text-xs font-medium text-white"
-                      style={{ backgroundColor: 'var(--accent)' }}
-                    >
-                      <Icon icon="lucide:plus" className="h-3.5 w-3.5" />
-                      Add Group
-                    </button>
-                  </div>
+      {(validationSummary || status) && (
+        <div className="shrink-0 px-4 pb-3">
+          <StatusBanner
+            status={validationSummary ?? status}
+            testId="service-manager-status"
+            onDismiss={validationSummary ? undefined : () => setStatus(null)}
+          />
+        </div>
+      )}
 
-                  {draft.groups.length === 0 ? (
-                    <div
-                      className="rounded-xl border border-dashed p-4 text-center text-xs"
-                      style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}
-                    >
-                      No groups yet. Click Add Group.
-                    </div>
-                  ) : (
-                    <div className="flex flex-col gap-1.5">
-                      {draft.groups.map((group, idx) => {
-                        const isSelected = selectedGroup?.id === group.id
-                        return (
-                          <div
-                            key={group.id}
-                            className={cn(
-                              'flex items-center gap-1 rounded-xl border p-1.5 transition-colors',
-                              isSelected
-                                ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
-                                : 'hover:bg-[var(--bg-hover)]'
-                            )}
-                            style={!isSelected ? { borderColor: 'var(--border-subtle)' } : undefined}
-                          >
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setSelectedGroupId(group.id)
-                                setSelectedServiceId(group.services[0]?.id ?? null)
-                              }}
-                              className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 px-1.5 py-1 text-left"
-                            >
-                              <Icon icon={normalizeIconName(group.icon)} className="h-4 w-4 shrink-0" />
-                              <span className="truncate text-sm font-medium">{group.name || 'Untitled'}</span>
-                              <span className="ml-auto text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                                {group.services.length}
-                              </span>
-                            </button>
-                            <button
-                              type="button"
-                              aria-label={`Move group ${group.name} up`}
-                              disabled={idx === 0}
-                              onClick={() => handleMoveGroup(idx, -1)}
-                              className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md hover:bg-[var(--bg-elevated)] disabled:opacity-30"
-                            >
-                              <Icon icon="lucide:chevron-up" className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              aria-label={`Move group ${group.name} down`}
-                              disabled={idx === draft.groups.length - 1}
-                              onClick={() => handleMoveGroup(idx, 1)}
-                              className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md hover:bg-[var(--bg-elevated)] disabled:opacity-30"
-                            >
-                              <Icon icon="lucide:chevron-down" className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                        )
-                      })}
-                    </div>
-                  )}
-                </div>
-
-                {/* Group + Services Editor column */}
-                <div className="flex min-h-0 flex-col gap-5 overflow-y-auto p-5">
-                  {!selectedGroup ? (
-                    <div className="flex h-full items-center justify-center text-sm" style={{ color: 'var(--text-muted)' }}>
-                      Select or create a group to edit its services.
-                    </div>
-                  ) : (
-                    <>
-                      <div
-                        className="rounded-xl border p-4"
-                        style={{
-                          backgroundColor: 'var(--bg-elevated)',
-                          borderColor: 'var(--border-subtle)'
-                        }}
-                      >
-                        <div className="mb-3 flex items-center justify-between gap-2">
-                          <h3 className="text-xs font-semibold tracking-wider uppercase" style={{ color: 'var(--text-muted)' }}>
-                            Group Settings
-                          </h3>
-                          <button
-                            type="button"
-                            aria-label={`Delete group ${selectedGroup.name}`}
-                            onClick={() => handleDeleteGroup(selectedGroup.id)}
-                            className="flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-red-500/40 bg-red-500/10 px-2.5 text-xs font-medium text-red-400 hover:bg-red-500/20"
-                          >
-                            <Icon icon="lucide:trash-2" className="h-3.5 w-3.5" />
-                            Delete Group
-                          </button>
-                        </div>
-
-                        <div className="flex flex-col gap-3">
-                          <label className="flex flex-col gap-1 text-xs font-medium">
-                            Group Name
-                            <input
-                              type="text"
-                              value={selectedGroup.name}
-                              onChange={(e) =>
-                                updateGroup(selectedGroup.id, (g) => ({ ...g, name: e.target.value }))
-                              }
-                              className="h-10 rounded-lg border px-3 text-sm outline-none focus:border-[var(--accent)]"
-                              style={{
-                                backgroundColor: 'var(--bg-surface)',
-                                borderColor: 'var(--border-subtle)'
-                              }}
-                            />
-                          </label>
-
-                          <IconPicker
-                            id="group-icon-input"
-                            label="Group Icon"
-                            value={selectedGroup.icon}
-                            onChange={(icon) =>
-                              updateGroup(selectedGroup.id, (g) => ({ ...g, icon }))
-                            }
-                            placeholder="mdi:folder"
-                            testIdPrefix="group-icon"
-                          />
-                        </div>
-                      </div>
-
-                      <div className="flex flex-col gap-3">
-                        <div className="flex items-center justify-between">
-                          <h3 className="text-xs font-semibold tracking-wider uppercase" style={{ color: 'var(--text-muted)' }}>
-                            Services ({selectedGroup.services.length})
-                          </h3>
-                          <button
-                            type="button"
-                            onClick={handleAddService}
-                            className="flex h-8 cursor-pointer items-center gap-1 rounded-lg px-2.5 text-xs font-medium text-white"
-                            style={{ backgroundColor: 'var(--accent)' }}
-                          >
-                            <Icon icon="lucide:plus" className="h-3.5 w-3.5" />
-                            Add Service
-                          </button>
-                        </div>
-
-                        {selectedGroup.services.length === 0 ? (
-                          <div
-                            className="rounded-xl border border-dashed p-5 text-center text-xs"
-                            style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}
-                          >
-                            No services in this group yet. Click Add Service.
-                          </div>
-                        ) : (
-                          <div className="flex flex-col gap-1.5">
-                            {selectedGroup.services.map((service, idx) => {
-                              const isSelected = selectedService?.id === service.id
-                              return (
-                                <div
-                                  key={service.id}
-                                  className={cn(
-                                    'flex items-center gap-1 rounded-xl border p-1.5',
-                                    isSelected
-                                      ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
-                                      : 'hover:bg-[var(--bg-hover)]'
-                                  )}
-                                  style={!isSelected ? { borderColor: 'var(--border-subtle)' } : undefined}
-                                >
-                                  <button
-                                    type="button"
-                                    onClick={() => setSelectedServiceId(service.id)}
-                                    className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 px-1.5 py-1 text-left"
-                                  >
-                                    <Icon icon={normalizeIconName(service.icon)} className="h-4 w-4 shrink-0" />
-                                    <span className="truncate text-sm font-medium">{service.name || 'Untitled'}</span>
-                                    <span className="hidden truncate text-xs sm:inline" style={{ color: 'var(--text-muted)' }}>
-                                      {service.url}
-                                    </span>
-                                    {service.pinned && (
-                                      <Icon icon="mdi:pin" className="ml-auto h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
-                                    )}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    aria-label={`Move service ${service.name} up`}
-                                    disabled={idx === 0}
-                                    onClick={() => handleMoveService(selectedGroup.id, idx, -1)}
-                                    className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md hover:bg-[var(--bg-elevated)] disabled:opacity-30"
-                                  >
-                                    <Icon icon="lucide:chevron-up" className="h-3.5 w-3.5" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    aria-label={`Move service ${service.name} down`}
-                                    disabled={idx === selectedGroup.services.length - 1}
-                                    onClick={() => handleMoveService(selectedGroup.id, idx, 1)}
-                                    className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md hover:bg-[var(--bg-elevated)] disabled:opacity-30"
-                                  >
-                                    <Icon icon="lucide:chevron-down" className="h-3.5 w-3.5" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    aria-label={`Delete service ${service.name}`}
-                                    onClick={() => handleDeleteService(selectedGroup.id, service.id)}
-                                    className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-red-400 hover:bg-red-500/15"
-                                  >
-                                    <Icon icon="lucide:trash-2" className="h-3.5 w-3.5" />
-                                  </button>
-                                </div>
-                              )
-                            })}
-                          </div>
-                        )}
-
-                        {selectedService && (
-                          <div
-                            className="mt-1 flex flex-col gap-3 rounded-xl border p-4"
-                            style={{
-                              backgroundColor: 'var(--bg-elevated)',
-                              borderColor: 'var(--border-subtle)'
-                            }}
-                          >
-                            <h4 className="text-xs font-semibold tracking-wider uppercase" style={{ color: 'var(--text-muted)' }}>
-                              Edit Service
-                            </h4>
-
-                            <div className="grid gap-3 sm:grid-cols-2">
-                              <label className="flex flex-col gap-1 text-xs font-medium">
-                                Service Name
-                                <input
-                                  type="text"
-                                  value={selectedService.name}
-                                  onChange={(e) =>
-                                    handleUpdateService(selectedGroup.id, selectedService.id, {
-                                      name: e.target.value
-                                    })
-                                  }
-                                  className="h-10 rounded-lg border px-3 text-sm outline-none focus:border-[var(--accent)]"
-                                  style={{
-                                    backgroundColor: 'var(--bg-surface)',
-                                    borderColor: 'var(--border-subtle)'
-                                  }}
-                                />
-                              </label>
-
-                              <label className="flex flex-col gap-1 text-xs font-medium">
-                                Service URL
-                                <input
-                                  type="url"
-                                  value={selectedService.url}
-                                  onChange={(e) =>
-                                    handleUpdateService(selectedGroup.id, selectedService.id, {
-                                      url: e.target.value
-                                    })
-                                  }
-                                  placeholder="http://10.0.10.200:1880"
-                                  className="h-10 rounded-lg border px-3 text-sm outline-none focus:border-[var(--accent)]"
-                                  style={{
-                                    backgroundColor: 'var(--bg-surface)',
-                                    borderColor: isAllowedServiceUrl(selectedService.url)
-                                      ? 'var(--border-subtle)'
-                                      : 'var(--danger)'
-                                  }}
-                                />
-                              </label>
-                            </div>
-
-                            <label className="flex flex-col gap-1 text-xs font-medium">
-                              Description
-                              <input
-                                type="text"
-                                value={selectedService.description}
-                                onChange={(e) =>
-                                  handleUpdateService(selectedGroup.id, selectedService.id, {
-                                    description: e.target.value
-                                  })
-                                }
-                                placeholder="Short description shown on dashboard card"
-                                className="h-10 rounded-lg border px-3 text-sm outline-none focus:border-[var(--accent)]"
-                                style={{
-                                  backgroundColor: 'var(--bg-surface)',
-                                  borderColor: 'var(--border-subtle)'
-                                }}
-                              />
-                            </label>
-
-                            <label className="flex flex-col gap-1 text-xs font-medium">
-                              Auto-Refresh Interval (seconds, 0 = off)
-                              <input
-                                type="number"
-                                min={0}
-                                max={86400}
-                                step={10}
-                                value={selectedService.refreshIntervalSec}
-                                onChange={(e) => {
-                                  const val = Number(e.target.value)
-                                  if (Number.isInteger(val) && val >= 0 && val <= 86400) {
-                                    handleUpdateService(selectedGroup.id, selectedService.id, {
-                                      refreshIntervalSec: val
-                                    })
-                                  }
-                                }}
-                                className="h-10 w-36 rounded-lg border px-3 text-sm outline-none focus:border-[var(--accent)]"
-                                style={{
-                                  backgroundColor: 'var(--bg-surface)',
-                                  borderColor: 'var(--border-subtle)'
-                                }}
-                              />
-                            </label>
-
-                            <IconPicker
-                              id="service-icon-input"
-                              label="Icon"
-                              value={selectedService.icon}
-                              onChange={(icon) =>
-                                handleUpdateService(selectedGroup.id, selectedService.id, { icon })
-                              }
-                              placeholder="mdi:application"
-                              showQuickPresets
-                              testIdPrefix="service-icon"
-                            />
-
-                            <div className="flex items-center justify-between pt-1">
-                              <label htmlFor="service-pinned-switch" className="cursor-pointer text-sm font-medium">
-                                Pin to sidebar
-                              </label>
-                              <Switch.Root
-                                id="service-pinned-switch"
-                                checked={selectedService.pinned}
-                                onCheckedChange={(checked) =>
-                                  handleUpdateService(selectedGroup.id, selectedService.id, {
-                                    pinned: checked
-                                  })
-                                }
-                                className="relative h-7 w-12 cursor-pointer rounded-full border border-transparent transition-colors data-[state=checked]:bg-[var(--accent)] data-[state=unchecked]:bg-zinc-600"
-                              >
-                                <Switch.Thumb className="block h-5.5 w-5.5 translate-x-0.5 rounded-full bg-white shadow transition-transform data-[state=checked]:translate-x-[22px]" />
-                              </Switch.Root>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    </>
-                  )}
-                </div>
-              </div>
-
-              {/* Visual footer */}
-              <div
-                className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t px-6 py-3.5"
-                style={{ borderColor: 'var(--border-subtle)' }}
-              >
-                <div className="min-w-0 text-xs">
-                  {visualValidationError ? (
-                    <span className="font-medium text-red-400" role="alert">
-                      {visualValidationError}
-                    </span>
-                  ) : visualStatus ? (
-                    <span
-                      className={cn(
-                        'font-medium',
-                        visualStatus.type === 'success' ? 'text-emerald-400' : 'text-red-400'
-                      )}
-                    >
-                      {visualStatus.message}
-                    </span>
-                  ) : storeError ? (
-                    <span className="text-red-400">{storeError}</span>
-                  ) : (
-                    <span style={{ color: 'var(--text-muted)' }}>
-                      Changes save atomically to services.yaml
-                    </span>
-                  )}
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void handleResetDefaults()}
-                    className="touch-target cursor-pointer rounded-xl border px-3.5 text-xs font-medium hover:bg-[var(--bg-hover)]"
-                    style={{ borderColor: 'var(--border-subtle)' }}
-                  >
-                    Reset Defaults
-                  </button>
-                  <button
-                    type="button"
-                    onClick={closeDialog}
-                    className="touch-target cursor-pointer rounded-xl border px-3.5 text-xs font-medium hover:bg-[var(--bg-hover)]"
-                    style={{ borderColor: 'var(--border-subtle)' }}
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    disabled={saving || Boolean(visualValidationError)}
-                    onClick={() => void handleSaveVisual()}
-                    className="touch-target cursor-pointer rounded-xl px-4 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
-                    style={{ backgroundColor: 'var(--accent)' }}
-                  >
-                    {saving ? 'Saving...' : 'Save Changes'}
-                  </button>
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-              <div className="flex min-h-0 flex-1 flex-col gap-3 p-5">
-                <div
-                  data-testid="yaml-validation-banner"
-                  className={cn(
-                    'flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-2.5 text-xs',
-                    yamlValidating
-                      ? 'border-zinc-500/40 bg-zinc-500/10 text-zinc-300'
-                      : yamlValidation?.valid
-                        ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
-                        : yamlValidation
-                          ? 'border-red-500/40 bg-red-500/10 text-red-300'
-                          : 'border-[var(--border-subtle)] text-[var(--text-muted)]'
-                  )}
-                >
-                  <div className="flex items-center gap-2">
-                    <Icon
-                      icon={
-                        yamlValidating
-                          ? 'lucide:loader-circle'
-                          : yamlValidation?.valid
-                            ? 'lucide:check-circle-2'
-                            : yamlValidation
-                              ? 'lucide:alert-circle'
-                              : 'lucide:info'
-                      }
-                      className={cn('h-4 w-4 shrink-0', yamlValidating && 'animate-spin')}
-                    />
-                    <span>
-                      {yamlValidating
-                        ? 'Validating YAML...'
-                        : yamlValidation?.valid && yamlValidation.stats
-                          ? `Valid YAML · ${yamlValidation.stats.totalGroups} groups · ${yamlValidation.stats.totalServices} services · ${yamlValidation.stats.pinnedServices} pinned`
-                          : yamlValidation?.error
-                            ? yamlValidation.error
-                            : 'Edit YAML below to validate against the HomeOS schema.'}
-                    </span>
-                  </div>
-
-                  {yamlValidation && !yamlValidation.valid && yamlValidation.line !== undefined && (
-                    <span className="rounded bg-red-500/20 px-2 py-0.5 font-mono text-[11px]">
-                      Line {yamlValidation.line}
-                      {yamlValidation.column !== undefined ? `, Col ${yamlValidation.column}` : ''}
-                    </span>
-                  )}
-                </div>
-
-                <textarea
-                  data-testid="yaml-editor"
-                  aria-label="Services YAML editor"
-                  value={yamlText}
-                  onChange={(e) => {
-                    setYamlStatus(null)
-                    setYamlText(e.target.value)
-                  }}
-                  spellCheck={false}
-                  className="min-h-0 flex-1 resize-none rounded-xl border p-4 font-mono text-xs leading-relaxed outline-none focus:border-[var(--accent)]"
-                  style={{
-                    backgroundColor: 'var(--bg-elevated)',
-                    borderColor: 'var(--border-subtle)',
-                    color: 'var(--text-primary)'
-                  }}
-                />
-
-                {yamlValidation && !yamlValidation.valid && yamlValidation.issues && yamlValidation.issues.length > 1 && (
-                  <ul className="max-h-24 list-inside list-disc overflow-y-auto rounded-lg border border-red-500/30 bg-red-500/5 px-3 py-2 text-xs text-red-300">
-                    {yamlValidation.issues.map((issue, idx) => (
-                      <li key={idx}>
-                        {issue.path ? `${issue.path}: ` : ''}
-                        {issue.message}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-
-              {/* YAML footer */}
-              <div
-                className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t px-6 py-3.5"
-                style={{ borderColor: 'var(--border-subtle)' }}
-              >
-                <div className="text-xs">
-                  {yamlStatus ? (
-                    <span
-                      className={cn(
-                        'font-medium',
-                        yamlStatus.type === 'success' ? 'text-emerald-400' : 'text-red-400'
-                      )}
-                    >
-                      {yamlStatus.message}
-                    </span>
-                  ) : (
-                    <span style={{ color: 'var(--text-muted)' }}>
-                      Validates syntax, URL protocols, and duplicate names
-                    </span>
-                  )}
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void handleImportYaml()}
-                    className="touch-target cursor-pointer rounded-xl border px-3.5 text-xs font-medium hover:bg-[var(--bg-hover)]"
-                    style={{ borderColor: 'var(--border-subtle)' }}
-                  >
-                    Import YAML
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleValidateYamlNow()}
-                    className="touch-target cursor-pointer rounded-xl border px-3.5 text-xs font-medium hover:bg-[var(--bg-hover)]"
-                    style={{ borderColor: 'var(--border-subtle)' }}
-                  >
-                    Validate
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setYamlText(rawYaml)
-                      setYamlStatus(null)
-                    }}
-                    className="touch-target cursor-pointer rounded-xl border px-3.5 text-xs font-medium hover:bg-[var(--bg-hover)]"
-                    style={{ borderColor: 'var(--border-subtle)' }}
-                  >
-                    Reset to Saved
-                  </button>
-                  <button
-                    type="button"
-                    disabled={saving || yamlValidating || (yamlValidation !== null && !yamlValidation.valid)}
-                    onClick={() => void handleSaveYaml()}
-                    className="touch-target cursor-pointer rounded-xl px-4 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
-                    style={{ backgroundColor: 'var(--accent)' }}
-                  >
-                    {saving ? 'Saving...' : 'Save YAML'}
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-        </Dialog.Content>
-        <VirtualKeyboard floating />
-      </Dialog.Portal>
-    </Dialog.Root>
+      {confirmDialog}
+    </SettingsDialogShell>
   )
 }

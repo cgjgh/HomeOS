@@ -13,7 +13,12 @@ import type {
   LockScreenPublicState,
   UpdateLockSettingsInput
 } from '@shared/lockSchemas'
-import type { NetworkInterfaceInfo, SystemStats, WifiNetworkInfo } from '@shared/systemSchemas'
+import type {
+  HardwareControlsState,
+  NetworkInterfaceInfo,
+  SystemStats,
+  WifiNetworkInfo
+} from '@shared/systemSchemas'
 import type { UpdaterState } from '@shared/updaterSchemas'
 import {
   buildWallpaperMediaUrl,
@@ -128,7 +133,8 @@ export const MOCK_WIFI_NETWORKS: WifiNetworkInfo[] = [
 export function createMockHomeOsApi(
   initialSettings: Partial<AppSettings> = {},
   initialServices: ServicesConfig = DEFAULT_SERVICES_CONFIG,
-  initialTrustedHosts: TrustedHostEntry[] = []
+  initialTrustedHosts: TrustedHostEntry[] = [],
+  initialHardwareState: Partial<HardwareControlsState> = {}
 ) {
   const bootSettings: AppSettings = { ...DEFAULT_APP_SETTINGS, ...initialSettings }
   let current: AppSettings = { ...bootSettings }
@@ -143,10 +149,12 @@ export function createMockHomeOsApi(
     canAutoInstall: false,
     releaseUrl: 'https://github.com/cgjgh/HomeOS/releases/latest'
   }
-  let hardwareState = {
-    brightness: { supported: true, percent: 75 as number | null },
-    volume: { supported: true, percent: 60 as number | null, muted: false },
-    blankSupported: true
+  let hardwareState: HardwareControlsState = {
+    brightness: { supported: true, percent: 75 },
+    ambientLight: { supported: false, lux: null },
+    volume: { supported: true, percent: 60, muted: false },
+    blankSupported: true,
+    ...initialHardwareState
   }
   let lockState: LockScreenPublicState = {
     isEnabled: false,

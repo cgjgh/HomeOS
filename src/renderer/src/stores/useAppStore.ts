@@ -21,6 +21,19 @@ export type DialogId =
   | 'weather-settings'
   | null
 
+export type OpenDialogId = Exclude<DialogId, null>
+
+export const DIALOG_TITLES: Record<OpenDialogId, string> = {
+  'app-settings': 'Settings',
+  'service-manager': 'Manage Services',
+  'keyboard-settings': 'Virtual Keyboard',
+  'network-settings': 'Network',
+  'power-controls': 'Power',
+  'hardware-controls': 'Display & Audio',
+  'wallpaper-settings': 'Wallpaper',
+  'weather-settings': 'Weather'
+}
+
 export interface AppState {
   appInfo: AppInfo | null
   settings: AppSettings
@@ -36,6 +49,8 @@ export interface AppState {
   restartReasons: RestartReason[]
   searchQuery: string
   activeDialog: DialogId
+  /** Dialog to return to when the active (child) dialog is dismissed. */
+  dialogParent: OpenDialogId | null
   pendingProtectedDialog: Exclude<DialogId, null> | null
 
   initialize: () => Promise<void>
@@ -45,10 +60,15 @@ export interface AppState {
   toggleTheme: () => Promise<boolean>
   setSearchQuery: (query: string) => void
   openDialog: (dialog: Exclude<DialogId, null>) => void
+  /** Open a dialog on top of the current one; dismissing it returns to the current dialog. */
+  openSubDialog: (dialog: OpenDialogId) => void
   requestProtectedDialog: (dialog: Exclude<DialogId, null>) => void
   resolveProtectedDialog: () => void
   cancelProtectedDialog: () => void
+  /** Dismiss the active dialog, returning to its parent dialog if it has one. */
   closeDialog: () => void
+  /** Dismiss every dialog, including any parent. */
+  closeAllDialogs: () => void
   toggleFullscreen: () => Promise<void>
   setFullscreen: (isFullscreen: boolean) => void
   minimizeWindow: () => Promise<void>
@@ -82,6 +102,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   restartReasons: [],
   searchQuery: '',
   activeDialog: null,
+  dialogParent: null,
   pendingProtectedDialog: null,
 
   initialize: async () => {
@@ -185,21 +206,34 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   setSearchQuery: (query) => set({ searchQuery: query }),
-  openDialog: (dialog) => set({ activeDialog: dialog, pendingProtectedDialog: null }),
+  openDialog: (dialog) =>
+    set({ activeDialog: dialog, dialogParent: null, pendingProtectedDialog: null }),
+  openSubDialog: (dialog) =>
+    set((state) => ({
+      activeDialog: dialog,
+      dialogParent: state.activeDialog && state.activeDialog !== dialog ? state.activeDialog : null,
+      pendingProtectedDialog: null
+    })),
   requestProtectedDialog: (dialog) => {
     const lock = useLockStore.getState()
     if (lock.protectAdminActions && lock.hasPassword) {
       set({ pendingProtectedDialog: dialog })
       return
     }
-    set({ activeDialog: dialog, pendingProtectedDialog: null })
+    set({ activeDialog: dialog, dialogParent: null, pendingProtectedDialog: null })
   },
   resolveProtectedDialog: () => {
     const pending = get().pendingProtectedDialog
-    set({ activeDialog: pending, pendingProtectedDialog: null })
+    set({ activeDialog: pending, dialogParent: null, pendingProtectedDialog: null })
   },
   cancelProtectedDialog: () => set({ pendingProtectedDialog: null }),
-  closeDialog: () => set({ activeDialog: null }),
+  closeDialog: () =>
+    set((state) =>
+      state.dialogParent
+        ? { activeDialog: state.dialogParent, dialogParent: null }
+        : { activeDialog: null, dialogParent: null }
+    ),
+  closeAllDialogs: () => set({ activeDialog: null, dialogParent: null }),
 
   toggleFullscreen: async () => {
     try {

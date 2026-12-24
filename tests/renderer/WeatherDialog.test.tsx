@@ -109,7 +109,8 @@ describe('WeatherDialog & Shell Integration', () => {
     await user.type(within(dialog).getByLabelText('Latitude'), '999')
     await user.type(within(dialog).getByLabelText('Longitude'), '-100')
     await user.click(within(dialog).getByRole('button', { name: 'Save Coordinates' }))
-    expect(await within(dialog).findByTestId('weather-error')).toHaveTextContent(/between -90 and 90/i)
+    expect(within(dialog).getByLabelText('Latitude')).toHaveAttribute('aria-invalid', 'true')
+    expect(await within(dialog).findByText(/between -90 and 90/i)).toBeInTheDocument()
 
     // Detect location automatically
     await user.click(within(dialog).getByTestId('weather-detect-btn'))

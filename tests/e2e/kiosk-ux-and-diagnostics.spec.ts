@@ -110,9 +110,10 @@ test.describe('Kiosk UX, Offline Icons, Backup & Diagnostics', () => {
         expect(importRes.data.importedServices).toBe(6)
       }
 
-      // Open Diagnostics in App Settings
-      await page.getByTestId('sidebar').getByRole('button', { name: 'App Settings' }).click()
+      // Open Diagnostics in Settings -> Backup & Data
+      await page.getByTestId('sidebar').getByRole('button', { name: 'Settings' }).click()
       const dialog = page.getByRole('dialog')
+      await dialog.getByRole('tab', { name: 'Backup & Data' }).click()
       await dialog.getByRole('button', { name: 'View Diagnostics' }).click()
       const panel = dialog.getByTestId('diagnostics-panel')
       await expect(panel).toBeVisible()

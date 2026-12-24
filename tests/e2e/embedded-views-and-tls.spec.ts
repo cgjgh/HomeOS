@@ -201,7 +201,7 @@ test.describe('Embedded WebContentsView, LRU Pool & Scoped TLS', () => {
       await page.getByRole('button', { name: 'Open Overlay Svc' }).click()
       await expect(page.getByTestId('service-toolbar')).toBeVisible()
 
-      await page.getByTestId('sidebar').getByRole('button', { name: 'App Settings' }).click()
+      await page.getByTestId('sidebar').getByRole('button', { name: 'Settings' }).click()
       await expect(page.getByRole('dialog')).toBeVisible()
 
       await expect
@@ -338,10 +338,13 @@ test.describe('Embedded WebContentsView, LRU Pool & Scoped TLS', () => {
       expect(trustJson.hosts).toHaveLength(1)
       expect(trustJson.hosts[0].host).toBe(expectedHost)
 
-      // Revoke in App Settings
-      await page.getByTestId('sidebar').getByRole('button', { name: 'App Settings' }).click()
-      await expect(page.getByTestId('trusted-hosts-list')).toContainText(expectedHost)
-      await page.getByRole('button', { name: `Revoke trust for ${expectedHost}` }).click()
+      // Revoke in Settings -> Security
+      await page.getByTestId('sidebar').getByRole('button', { name: 'Settings' }).click()
+      const dialog = page.getByTestId('app-settings-dialog')
+      await dialog.getByRole('tab', { name: 'Security' }).click()
+      await expect(dialog.getByTestId('trusted-hosts-list')).toContainText(expectedHost)
+      await dialog.getByRole('button', { name: `Revoke trust for ${expectedHost}` }).click()
+      await page.getByRole('alertdialog').getByRole('button', { name: 'Revoke' }).click()
 
       await expect
         .poll(async () => {

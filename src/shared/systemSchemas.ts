@@ -205,11 +205,17 @@ export interface PowerActionResult {
   message: string
 }
 
+export interface AmbientLightState {
+  supported: boolean
+  lux: number | null
+}
+
 export interface HardwareControlsState {
   brightness: {
     supported: boolean
     percent: number | null
   }
+  ambientLight: AmbientLightState
   volume: {
     supported: boolean
     percent: number | null

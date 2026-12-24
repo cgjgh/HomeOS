@@ -1,22 +1,179 @@
 import { useEffect, useRef, useState } from 'react'
-import * as Dialog from '@radix-ui/react-dialog'
-import * as Switch from '@radix-ui/react-switch'
 import { Icon } from '@iconify/react'
 import {
   isValidDnsList,
   isValidIpv4,
-  isValidSubnetMask
+  isValidSubnetMask,
+  type IpConfig,
+  type NetworkInterfaceInfo,
+  type WifiNetworkInfo
 } from '@shared/systemSchemas'
 import { cn } from '@/lib/cn'
 import { useAppStore } from '@/stores/useAppStore'
-import { useKeyboardStore } from '@/stores/useKeyboardStore'
 import { useSystemStore } from '@/stores/useSystemStore'
-import { VirtualKeyboard } from '@/components/keyboard/VirtualKeyboard'
+import {
+  Button,
+  Field,
+  RowBadge,
+  SegmentedControl,
+  SettingSwitchRow,
+  SettingsDialogShell,
+  SettingsSection,
+  StatusBanner,
+  UnsavedChip,
+  fieldA11y,
+  useConfirm,
+  useDiscardChangesGuard,
+  type StatusMessage
+} from './SettingsUI'
+
+/*
+ * Layout: Status (interface summaries) → Wi-Fi (scan, networks, connect) → IP configuration.
+ * Wi-Fi actions apply immediately (disruptive ones ask first). The IP form is a draft:
+ * it tracks dirty state, can be reverted, and closing / switching interface asks before
+ * discarding edits.
+ */
+
+type IpMode = IpConfig['mode']
+
+interface IpForm {
+  mode: IpMode
+  ipAddress: string
+  subnetMask: string
+  gateway: string
+  dns: string
+}
+
+type IpField = Exclude<keyof IpForm, 'mode'>
+type IpErrors = Partial<Record<IpField, string>>
+
+const IP_FIELDS: Array<{ key: IpField; label: string; placeholder: string; inputMode: 'decimal' | 'text' }> = [
+  { key: 'ipAddress', label: 'IP Address', placeholder: '10.0.10.50', inputMode: 'decimal' },
+  { key: 'subnetMask', label: 'Subnet Mask', placeholder: '255.255.255.0', inputMode: 'decimal' },
+  { key: 'gateway', label: 'Gateway', placeholder: '10.0.10.1', inputMode: 'decimal' },
+  { key: 'dns', label: 'DNS Servers', placeholder: '1.1.1.1, 8.8.8.8', inputMode: 'text' }
+]
+
+const MODE_OPTIONS: Array<{ value: IpMode; label: string }> = [
+  { value: 'dhcp', label: 'DHCP' },
+  { value: 'static', label: 'Static' }
+]
+
+const ipFieldId = (key: IpField): string => `network-ip-${key}`
+
+function formFromConfig(config: IpConfig): IpForm {
+  return {
+    mode: config.mode,
+    ipAddress: config.ipAddress,
+    subnetMask: config.subnetMask || '255.255.255.0',
+    gateway: config.gateway,
+    dns: config.dns
+  }
+}
+
+function isFormDirty(form: IpForm, base: IpForm): boolean {
+  if (form.mode !== base.mode) return true
+  if (form.mode === 'dhcp') return false
+  return IP_FIELDS.some(({ key }) => form[key].trim() !== base[key].trim())
+}
+
+function validateStatic(form: IpForm): IpErrors {
+  const errors: IpErrors = {}
+  if (!isValidIpv4(form.ipAddress)) errors.ipAddress = 'Enter a valid IPv4 address, e.g. 10.0.10.50.'
+  if (!isValidSubnetMask(form.subnetMask)) errors.subnetMask = 'Enter a valid contiguous subnet mask.'
+  if (form.gateway.trim() && !isValidIpv4(form.gateway)) errors.gateway = 'Enter a valid IPv4 gateway address.'
+  if (!isValidDnsList(form.dns)) errors.dns = 'Use comma-separated IPv4 addresses.'
+  return errors
+}
+
+function signalIcon(percent: number): string {
+  if (percent >= 70) return 'lucide:wifi'
+  if (percent >= 45) return 'lucide:wifi-high'
+  if (percent >= 20) return 'lucide:wifi-low'
+  return 'lucide:wifi-zero'
+}
+
+// ---------------------------------------------------------------------------
+// Status section
+// ---------------------------------------------------------------------------
+
+function InterfaceSummary({ iface }: { iface: NetworkInterfaceInfo }): React.JSX.Element {
+  const connected = iface.status === 'connected'
+  return (
+    <div data-testid={`network-iface-${iface.name}`} className="settings-card flex min-h-16 items-start gap-3 px-4 py-3">
+      <span
+        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg"
+        style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+      >
+        <Icon icon={iface.type === 'wifi' ? 'lucide:wifi' : 'lucide:cable'} className="h-5 w-5" aria-hidden />
+      </span>
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-sm font-semibold">{iface.name}</span>
+          <RowBadge tone={connected ? 'accent' : 'muted'}>{iface.status}</RowBadge>
+          {iface.isDefault && <RowBadge>Default route</RowBadge>}
+        </div>
+        <div className="mt-0.5 text-xs" style={{ color: 'var(--text-secondary)' }}>
+          {iface.connectedSsid ? `${iface.connectedSsid} · ` : ''}
+          {iface.ipConfig.ipAddress || 'No IP address'} · {iface.ipConfig.mode.toUpperCase()}
+        </div>
+        {iface.mac && (
+          <div className="mt-0.5 font-mono text-[11px]" style={{ color: 'var(--text-muted)' }}>
+            MAC: {iface.mac}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Wi-Fi network list
+// ---------------------------------------------------------------------------
+
+function WifiNetworkRow({
+  net,
+  selected,
+  connected,
+  onSelect
+}: {
+  net: WifiNetworkInfo
+  selected: boolean
+  connected: boolean
+  onSelect: () => void
+}): React.JSX.Element {
+  const secured = Boolean(net.security) && !/^(open|none|--)?$/i.test(net.security)
+  return (
+    <button
+      type="button"
+      aria-pressed={selected}
+      onClick={onSelect}
+      className={cn(
+        'settings-card settings-row-button flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left',
+        selected && 'border-[var(--accent)] bg-[var(--accent-soft)]'
+      )}
+    >
+      <Icon icon={signalIcon(net.signalPercent)} className="h-5 w-5 shrink-0" style={{ color: 'var(--accent)' }} aria-hidden />
+      <span className="min-w-0 flex-1">
+        <span className="flex items-center gap-2">
+          <span className="truncate text-sm font-medium">{net.ssid}</span>
+          {connected && <RowBadge tone="accent">Connected</RowBadge>}
+        </span>
+        <span className="block text-xs" style={{ color: 'var(--text-muted)' }}>
+          {net.signalPercent}% · {net.security || 'Open'}
+        </span>
+      </span>
+      {secured && <Icon icon="lucide:lock" className="h-4 w-4 shrink-0" style={{ color: 'var(--text-muted)' }} aria-hidden />}
+    </button>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Dialog
+// ---------------------------------------------------------------------------
 
 export function NetworkSettingsDialog(): React.JSX.Element {
-  const activeDialog = useAppStore((s) => s.activeDialog)
-  const closeDialog = useAppStore((s) => s.closeDialog)
-  const kbVisible = useKeyboardStore((s) => s.visible)
+  const open = useAppStore((s) => s.activeDialog === 'network-settings')
 
   const interfaces = useSystemStore((s) => s.interfaces)
   const wifiNetworks = useSystemStore((s) => s.wifiNetworks)
@@ -29,498 +186,482 @@ export function NetworkSettingsDialog(): React.JSX.Element {
   const disconnectWifi = useSystemStore((s) => s.disconnectWifi)
   const applyIpConfig = useSystemStore((s) => s.applyIpConfig)
 
-  const open = activeDialog === 'network-settings'
+  const { confirm, confirmDialog } = useConfirm()
 
-  const [selectedName, setSelectedName] = useState<string | null>(null)
+  // Interface selection (drives the IP form; the Wi-Fi section follows it when it is a Wi-Fi interface).
+  const [ipIfaceName, setIpIfaceName] = useState<string | null>(null)
+  const ipIface = interfaces.find((i) => i.name === ipIfaceName) ?? interfaces[0] ?? null
+  const wifiIface = ipIface?.type === 'wifi' ? ipIface : (interfaces.find((i) => i.type === 'wifi') ?? null)
+
+  // Status feedback, shown next to the action that produced it.
+  const [loadStatus, setLoadStatus] = useState<StatusMessage>(null)
+  const [wifiStatus, setWifiStatus] = useState<StatusMessage>(null)
+  const [ipStatus, setIpStatus] = useState<StatusMessage>(null)
+
+  // Wi-Fi connect form.
   const [ssid, setSsid] = useState('')
+  const [ssidError, setSsidError] = useState<string | null>(null)
   const [wifiPassword, setWifiPassword] = useState('')
   const [showWifiPassword, setShowWifiPassword] = useState(false)
   const [isHidden, setIsHidden] = useState(false)
+  const [connecting, setConnecting] = useState(false)
+  const [disconnecting, setDisconnecting] = useState(false)
   const autoScannedRef = useRef(false)
 
-  const [ipMode, setIpMode] = useState<'dhcp' | 'static'>('dhcp')
-  const [ipAddress, setIpAddress] = useState('')
-  const [subnetMask, setSubnetMask] = useState('255.255.255.0')
-  const [gateway, setGateway] = useState('')
-  const [dns, setDns] = useState('')
-  const [status, setStatus] = useState<{ type: 'success' | 'error'; message: string } | null>(null)
+  // IP configuration draft.
+  const [baseline, setBaseline] = useState<IpForm | null>(null)
+  const [form, setForm] = useState<IpForm | null>(null)
+  const [ipErrors, setIpErrors] = useState<IpErrors>({})
+  const [applying, setApplying] = useState(false)
+  const ipDirty = Boolean(form && baseline && isFormDirty(form, baseline))
 
+  const guardClose = useDiscardChangesGuard(ipDirty, confirm)
+
+  const reloadInterfaces = async (): Promise<void> => {
+    setLoadStatus(null)
+    await loadInterfaces()
+    const error = useSystemStore.getState().error
+    if (error) setLoadStatus({ type: 'error', message: `Couldn't load network interfaces: ${error}` })
+  }
+
+  const runScan = async (iface: string): Promise<void> => {
+    setWifiStatus(null)
+    await scanWifi(iface)
+    const error = useSystemStore.getState().error
+    if (error) setWifiStatus({ type: 'error', message: `Wi-Fi scan failed: ${error}` })
+  }
+
+  // Reset transient state on open; load interfaces.
   useEffect(() => {
     if (!open) {
       autoScannedRef.current = false
       setShowWifiPassword(false)
+      setWifiPassword('')
+      setForm(null)
+      setBaseline(null)
       return
     }
-    setStatus(null)
-    void loadInterfaces()
-  }, [open, loadInterfaces])
+    setLoadStatus(null)
+    setWifiStatus(null)
+    setIpStatus(null)
+    setSsidError(null)
+    setIpErrors({})
+    void reloadInterfaces()
+  }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const selectedInterface =
-    interfaces.find((i) => i.name === selectedName) ?? interfaces[0] ?? null
-
+  // Auto-scan once per open when a Wi-Fi interface is available.
   useEffect(() => {
-    if (!open || autoScannedRef.current) return
-    const wifiIface = interfaces.find((i) => i.type === 'wifi')
-    if (wifiIface) {
-      autoScannedRef.current = true
-      void scanWifi(wifiIface.name)
+    if (!open || autoScannedRef.current || !wifiIface) return
+    autoScannedRef.current = true
+    void runScan(wifiIface.name)
+  }, [open, wifiIface?.name]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Sync the IP draft with the interface: refresh the baseline whenever the host reports new
+  // values, but never overwrite edits the user hasn't applied yet.
+  const ipConfigKey = ipIface ? `${ipIface.name}|${JSON.stringify(ipIface.ipConfig)}` : ''
+  useEffect(() => {
+    if (!open) return
+    if (!ipIface) {
+      setBaseline(null)
+      setForm(null)
+      return
     }
-  }, [open, interfaces, scanWifi])
+    const next = formFromConfig(ipIface.ipConfig)
+    setBaseline(next)
+    if (!ipDirty) setForm(next)
+  }, [open, ipConfigKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => {
-    if (!selectedInterface) return
-    setSelectedName(selectedInterface.name)
-    setIpMode(selectedInterface.ipConfig.mode)
-    setIpAddress(selectedInterface.ipConfig.ipAddress)
-    setSubnetMask(selectedInterface.ipConfig.subnetMask || '255.255.255.0')
-    setGateway(selectedInterface.ipConfig.gateway)
-    setDns(selectedInterface.ipConfig.dns)
-  }, [selectedInterface?.name]) // eslint-disable-line react-hooks/exhaustive-deps
+  const updateField = (key: IpField, value: string): void => {
+    setForm((prev) => (prev ? { ...prev, [key]: value } : prev))
+    if (ipErrors[key]) setIpErrors((prev) => ({ ...prev, [key]: undefined }))
+    setIpStatus(null)
+  }
+
+  const handleSelectIpIface = async (name: string): Promise<void> => {
+    if (name === ipIface?.name) return
+    const next = interfaces.find((i) => i.name === name)
+    if (!next) return
+    if (
+      ipDirty &&
+      !(await confirm({
+        title: 'Discard IP changes?',
+        message: `Your unapplied IP settings for ${ipIface?.name} will be lost if you switch to ${name}.`,
+        confirmLabel: 'Discard Changes',
+        cancelLabel: 'Keep Editing',
+        tone: 'warning'
+      }))
+    ) {
+      return
+    }
+    const nextForm = formFromConfig(next.ipConfig)
+    setIpIfaceName(name)
+    setBaseline(nextForm)
+    setForm(nextForm)
+    setIpErrors({})
+    setIpStatus(null)
+  }
+
+  const handleRevert = (): void => {
+    if (!baseline) return
+    setForm(baseline)
+    setIpErrors({})
+    setIpStatus(null)
+  }
 
   const handleConnectWifi = async (): Promise<void> => {
-    if (!selectedInterface) return
-    if (!ssid.trim()) {
-      setStatus({ type: 'error', message: 'Enter or select a Wi-Fi SSID first.' })
+    if (!wifiIface) return
+    const target = ssid.trim()
+    setWifiStatus(null)
+    if (!target) {
+      setSsidError('Enter or select a Wi-Fi network name.')
+      document.getElementById('wifi-ssid')?.focus()
       return
     }
-    setStatus(null)
+    setSsidError(null)
+    if (
+      wifiIface.connectedSsid &&
+      wifiIface.connectedSsid !== target &&
+      !(await confirm({
+        title: 'Switch Wi-Fi network?',
+        message: `${wifiIface.name} will leave "${wifiIface.connectedSsid}" and join "${target}". If the new network fails, this device may go offline and remote sessions will drop.`,
+        confirmLabel: 'Switch Network',
+        tone: 'warning'
+      }))
+    ) {
+      return
+    }
+    setConnecting(true)
     const res = await connectWifi({
-      iface: selectedInterface.name,
-      ssid: ssid.trim(),
+      iface: wifiIface.name,
+      ssid: target,
       password: wifiPassword || undefined,
       isHidden
     })
+    setConnecting(false)
     if (res.ok) {
       setWifiPassword('')
-      setStatus({ type: 'success', message: `Connected to "${ssid.trim()}".` })
+      setWifiStatus({ type: 'success', message: `Connected to "${target}".` })
     } else {
-      setStatus({ type: 'error', message: res.error ?? 'Failed to connect to Wi-Fi.' })
+      setWifiStatus({ type: 'error', message: res.error ?? 'Failed to connect to Wi-Fi.' })
     }
   }
 
   const handleDisconnectWifi = async (): Promise<void> => {
-    if (!selectedInterface) return
-    setStatus(null)
-    const res = await disconnectWifi(selectedInterface.name)
-    if (res.ok) {
-      setStatus({ type: 'success', message: `Disconnected ${selectedInterface.name}.` })
-    } else {
-      setStatus({ type: 'error', message: res.error ?? 'Failed to disconnect Wi-Fi.' })
-    }
-  }
-
-  const handleApplyIp = async (): Promise<void> => {
-    if (!selectedInterface) return
-    setStatus(null)
-
-    if (ipMode === 'dhcp') {
-      const res = await applyIpConfig({ mode: 'dhcp', iface: selectedInterface.name })
-      setStatus(
-        res.ok
-          ? { type: 'success', message: `Applied DHCP settings to ${selectedInterface.name}.` }
-          : { type: 'error', message: res.error ?? 'Failed to apply DHCP.' }
-      )
-      return
-    }
-
-    if (!isValidIpv4(ipAddress)) {
-      setStatus({ type: 'error', message: 'Enter a valid IPv4 address.' })
-      return
-    }
-    if (!isValidSubnetMask(subnetMask)) {
-      setStatus({ type: 'error', message: 'Enter a valid contiguous IPv4 subnet mask.' })
-      return
-    }
-    if (gateway.trim() && !isValidIpv4(gateway)) {
-      setStatus({ type: 'error', message: 'Enter a valid IPv4 gateway address.' })
-      return
-    }
-    if (!isValidDnsList(dns)) {
-      setStatus({ type: 'error', message: 'DNS must be comma-separated IPv4 addresses.' })
-      return
-    }
-
-    const res = await applyIpConfig({
-      mode: 'static',
-      iface: selectedInterface.name,
-      ipAddress: ipAddress.trim(),
-      subnetMask: subnetMask.trim(),
-      gateway: gateway.trim(),
-      dns: dns.trim()
+    if (!wifiIface?.connectedSsid) return
+    setWifiStatus(null)
+    const ok = await confirm({
+      title: 'Disconnect from Wi-Fi?',
+      message: `${wifiIface.name} will disconnect from "${wifiIface.connectedSsid}". If this is the only network connection, this device goes offline and remote sessions and online services stop until you reconnect.`,
+      confirmLabel: 'Disconnect',
+      tone: 'warning'
     })
-    setStatus(
+    if (!ok) return
+    setDisconnecting(true)
+    const res = await disconnectWifi(wifiIface.name)
+    setDisconnecting(false)
+    setWifiStatus(
       res.ok
-        ? { type: 'success', message: `Applied static IP settings to ${selectedInterface.name}.` }
-        : { type: 'error', message: res.error ?? 'Failed to apply static IP.' }
+        ? { type: 'success', message: `Disconnected ${wifiIface.name}.` }
+        : { type: 'error', message: res.error ?? 'Failed to disconnect Wi-Fi.' }
     )
   }
 
+  const handleApplyIp = async (): Promise<void> => {
+    if (!ipIface || !form) return
+    setIpStatus(null)
+
+    if (form.mode === 'static') {
+      const errors = validateStatic(form)
+      setIpErrors(errors)
+      const firstInvalid = IP_FIELDS.find(({ key }) => errors[key])
+      if (firstInvalid) {
+        setIpStatus({ type: 'error', message: 'Fix the highlighted fields before applying.' })
+        document.getElementById(ipFieldId(firstInvalid.key))?.focus()
+        return
+      }
+    } else {
+      setIpErrors({})
+    }
+
+    const ok = await confirm({
+      title: 'Apply IP settings?',
+      message:
+        form.mode === 'dhcp'
+          ? `${ipIface.name} will request an address from your router. The device's IP address may change and active remote sessions may drop.`
+          : `${ipIface.name} will switch to the static address ${form.ipAddress.trim()}. If the address, gateway or DNS is wrong, this device can lose network access and remote sessions will drop.`,
+      confirmLabel: 'Apply Settings',
+      tone: 'warning'
+    })
+    if (!ok) return
+
+    const applied: IpForm = {
+      mode: form.mode,
+      ipAddress: form.ipAddress.trim(),
+      subnetMask: form.subnetMask.trim(),
+      gateway: form.gateway.trim(),
+      dns: form.dns.trim()
+    }
+    setApplying(true)
+    const res = await applyIpConfig(
+      applied.mode === 'dhcp'
+        ? { mode: 'dhcp', iface: ipIface.name }
+        : { iface: ipIface.name, ...applied, mode: 'static' }
+    )
+    setApplying(false)
+    if (res.ok) {
+      // Treat the applied values as the new baseline until the host reports back.
+      setBaseline(applied)
+      setForm(applied)
+      setIpStatus({
+        type: 'success',
+        message: `Applied ${applied.mode === 'dhcp' ? 'DHCP' : 'static IP'} settings to ${ipIface.name}.`
+      })
+    } else {
+      setIpStatus({
+        type: 'error',
+        message: res.error ?? `Failed to apply ${applied.mode === 'dhcp' ? 'DHCP' : 'static IP'}.`
+      })
+    }
+  }
+
+  const actionBusy = busy || connecting || disconnecting || applying
+
   return (
-    <Dialog.Root open={open} onOpenChange={(nextOpen) => !nextOpen && closeDialog()}>
-      <Dialog.Portal>
-        <Dialog.Overlay className="app-no-drag fixed inset-0 z-40 bg-black/60 backdrop-blur-xs" />
-        <Dialog.Content
-          data-testid="network-settings-dialog"
-          onPointerDownOutside={(e) => {
-            if (e.target instanceof Element && e.target.closest('[data-testid="virtual-keyboard"]')) {
-              e.preventDefault()
-            }
-          }}
-          onInteractOutside={(e) => {
-            if (e.target instanceof Element && e.target.closest('[data-testid="virtual-keyboard"]')) {
-              e.preventDefault()
-            }
-          }}
-          className={cn(
-            'app-no-drag fixed left-1/2 z-50 flex w-[min(94vw,760px)] -translate-x-1/2 flex-col overflow-hidden rounded-2xl border shadow-2xl outline-none',
-            kbVisible
-              ? 'top-3 max-h-[calc(100vh-300px)]'
-              : 'top-1/2 max-h-[88vh] -translate-y-1/2'
-          )}
-          style={{
-            backgroundColor: 'var(--bg-surface)',
-            borderColor: 'var(--border-subtle)',
-            color: 'var(--text-primary)'
-          }}
-        >
+    <SettingsDialogShell
+      dialogId="network-settings"
+      title="Network Settings"
+      description="Connection status, Wi-Fi and IP addressing"
+      icon="lucide:network"
+      closeLabel="Close network settings"
+      testId="network-settings-dialog"
+      size="lg"
+      withKeyboard
+      onBeforeClose={guardClose}
+      headerExtra={
+        <>
+          <UnsavedChip show={ipDirty} />
+          <Button
+            variant="ghost"
+            aria-label="Refresh interfaces"
+            title="Refresh interfaces"
+            icon="lucide:refresh-cw"
+            loading={loadingInterfaces}
+            onClick={() => void reloadInterfaces()}
+          />
+        </>
+      }
+    >
+      {/* Status */}
+      <SettingsSection title="Status">
+        <StatusBanner status={loadStatus} testId="network-load-status" />
+        {interfaces.length === 0 ? (
           <div
-            className="flex shrink-0 items-center justify-between border-b px-6 py-4"
-            style={{ borderColor: 'var(--border-subtle)' }}
+            className="settings-card border-dashed p-4 text-center text-xs"
+            style={{ color: 'var(--text-muted)' }}
           >
-            <div className="flex items-center gap-2.5">
-              <Icon icon="lucide:network" className="h-5 w-5" style={{ color: 'var(--accent)' }} />
-              <Dialog.Title className="text-lg font-semibold">Network Settings</Dialog.Title>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                aria-label="Refresh interfaces"
-                onClick={() => void loadInterfaces()}
-                className="touch-target flex cursor-pointer items-center justify-center rounded-lg hover:bg-[var(--bg-hover)]"
+            {loadingInterfaces ? 'Loading interfaces…' : 'No active external network interfaces detected.'}
+          </div>
+        ) : (
+          <div className="grid gap-2 sm:grid-cols-2">
+            {interfaces.map((iface) => (
+              <InterfaceSummary key={iface.name} iface={iface} />
+            ))}
+          </div>
+        )}
+      </SettingsSection>
+
+      {/* Wi-Fi */}
+      {wifiIface && (
+        <SettingsSection
+          title={`Wi-Fi (${wifiIface.name})`}
+          action={
+            <Button icon="lucide:radar" loading={scanningWifi} onClick={() => void runScan(wifiIface.name)}>
+              {scanningWifi ? 'Scanning…' : 'Scan Wi-Fi'}
+            </Button>
+          }
+        >
+          {wifiIface.connectedSsid && (
+            <div className="settings-card flex min-h-16 flex-wrap items-center justify-between gap-3 px-4 py-3">
+              <div className="min-w-0">
+                <div className="text-sm font-medium">Connected to {wifiIface.connectedSsid}</div>
+                <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                  Signal {wifiIface.signalPercent}% · {wifiIface.ipConfig.ipAddress || 'No IP address'}
+                </div>
+              </div>
+              <Button
+                variant="danger"
+                icon="lucide:wifi-off"
+                loading={disconnecting}
+                disabled={actionBusy}
+                onClick={() => void handleDisconnectWifi()}
               >
-                <Icon
-                  icon="lucide:refresh-cw"
-                  className={loadingInterfaces ? 'h-4 w-4 animate-spin' : 'h-4 w-4'}
+                {disconnecting ? 'Disconnecting…' : 'Disconnect'}
+              </Button>
+            </div>
+          )}
+
+          {wifiNetworks.length > 0 && (
+            <div
+              role="group"
+              aria-label="Available networks"
+              data-testid="wifi-networks-list"
+              className="flex max-h-64 flex-col gap-1.5 overflow-y-auto"
+            >
+              {wifiNetworks.map((net) => (
+                <WifiNetworkRow
+                  key={`${net.ssid}-${net.bssid}`}
+                  net={net}
+                  selected={ssid === net.ssid}
+                  connected={wifiIface.connectedSsid === net.ssid}
+                  onSelect={() => {
+                    setSsid(net.ssid)
+                    setSsidError(null)
+                    setIsHidden(false)
+                  }}
                 />
-              </button>
-              <Dialog.Close asChild>
-                <button
-                  type="button"
-                  aria-label="Close network settings"
-                  className="touch-target flex cursor-pointer items-center justify-center rounded-lg hover:bg-[var(--bg-hover)]"
-                >
-                  <Icon icon="lucide:x" className="h-5 w-5" />
-                </button>
-              </Dialog.Close>
+              ))}
+            </div>
+          )}
+
+          <div className="settings-card flex flex-col gap-3 p-4">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field id="wifi-ssid" label="SSID" error={ssidError}>
+                <input
+                  type="text"
+                  {...fieldA11y('wifi-ssid', { error: ssidError })}
+                  value={ssid}
+                  onChange={(e) => {
+                    setSsid(e.target.value)
+                    if (ssidError) setSsidError(null)
+                  }}
+                  placeholder="Network name"
+                  autoComplete="off"
+                  className="settings-field"
+                />
+              </Field>
+              <Field id="wifi-password" label="Wi-Fi Password">
+                <div className="flex items-center gap-1.5">
+                  <input
+                    id="wifi-password"
+                    type={showWifiPassword ? 'text' : 'password'}
+                    value={wifiPassword}
+                    onChange={(e) => setWifiPassword(e.target.value)}
+                    placeholder="Optional for open networks"
+                    autoComplete="off"
+                    className="settings-field min-w-0 flex-1"
+                  />
+                  <Button
+                    aria-label={showWifiPassword ? 'Hide Wi-Fi password' : 'Show Wi-Fi password'}
+                    icon={showWifiPassword ? 'lucide:eye-off' : 'lucide:eye'}
+                    onClick={() => setShowWifiPassword((prev) => !prev)}
+                  />
+                </div>
+              </Field>
+            </div>
+            <SettingSwitchRow
+              id="wifi-hidden"
+              label="Hidden network"
+              description="The network doesn't broadcast its name."
+              checked={isHidden}
+              onCheckedChange={setIsHidden}
+            />
+            <StatusBanner status={wifiStatus} testId="network-wifi-status" onDismiss={() => setWifiStatus(null)} />
+            <div className="flex justify-end">
+              <Button
+                variant="primary"
+                icon="lucide:wifi"
+                loading={connecting}
+                disabled={actionBusy}
+                onClick={() => void handleConnectWifi()}
+              >
+                {connecting ? 'Connecting…' : 'Connect Wi-Fi'}
+              </Button>
             </div>
           </div>
+        </SettingsSection>
+      )}
 
-          <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-6">
-            {status && (
-              <div
-                role="alert"
-                data-testid="network-status"
-                className={cn(
-                  'rounded-xl border px-4 py-2.5 text-xs font-medium',
-                  status.type === 'success'
-                    ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
-                    : 'border-red-500/40 bg-red-500/10 text-red-300'
-                )}
-              >
-                {status.message}
+      {/* IP configuration */}
+      {ipIface && form && (
+        <SettingsSection title="IP Configuration" description="IPv4 addressing for the selected interface.">
+          <div className="settings-card flex flex-col gap-4 p-4">
+            {interfaces.length > 1 ? (
+              <Field id="network-ip-iface" label="Interface">
+                <select
+                  id="network-ip-iface"
+                  value={ipIface.name}
+                  onChange={(e) => void handleSelectIpIface(e.target.value)}
+                  className="settings-field"
+                >
+                  {interfaces.map((iface) => (
+                    <option key={iface.name} value={iface.name}>
+                      {iface.name} ({iface.type === 'wifi' ? 'Wi-Fi' : 'Ethernet'})
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            ) : (
+              <div className="text-sm">
+                Interface: <span className="font-semibold">{ipIface.name}</span>
               </div>
             )}
 
-            <section className="flex flex-col gap-2">
-              <h3 className="text-xs font-semibold tracking-wider uppercase" style={{ color: 'var(--text-muted)' }}>
-                Interfaces
-              </h3>
-              {interfaces.length === 0 ? (
-                <div
-                  className="rounded-xl border border-dashed p-4 text-center text-xs"
-                  style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}
-                >
-                  {loadingInterfaces ? 'Loading interfaces...' : 'No active external network interfaces detected.'}
-                </div>
-              ) : (
-                <div className="grid gap-2 sm:grid-cols-2">
-                  {interfaces.map((iface) => {
-                    const active = selectedInterface?.name === iface.name
-                    return (
-                      <button
-                        key={iface.name}
-                        type="button"
-                        onClick={() => setSelectedName(iface.name)}
-                        className={cn(
-                          'flex cursor-pointer items-center gap-3 rounded-xl border p-3 text-left transition-colors',
-                          active
-                            ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
-                            : 'hover:bg-[var(--bg-hover)]'
-                        )}
-                        style={!active ? { borderColor: 'var(--border-subtle)' } : undefined}
-                      >
-                        <Icon
-                          icon={iface.type === 'wifi' ? 'lucide:wifi' : 'lucide:cable'}
-                          className="h-5 w-5 shrink-0"
-                        />
-                        <div className="min-w-0 flex-1">
-                          <div className="truncate text-sm font-semibold">{iface.name}</div>
-                          <div className="truncate text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                            {iface.status} · {iface.ipConfig.ipAddress || 'No IP'}
-                            {iface.connectedSsid ? ` · ${iface.connectedSsid}` : ''}
-                          </div>
-                        </div>
-                      </button>
-                    )
-                  })}
-                </div>
-              )}
-            </section>
+            <SegmentedControl
+              options={MODE_OPTIONS}
+              value={form.mode}
+              onChange={(mode) => {
+                setForm((prev) => (prev ? { ...prev, mode } : prev))
+                setIpErrors({})
+                setIpStatus(null)
+              }}
+              ariaLabel="Addressing mode"
+            />
 
-            {selectedInterface?.type === 'wifi' && (
-              <section
-                className="flex flex-col gap-3 rounded-xl border p-4"
-                style={{
-                  backgroundColor: 'var(--bg-elevated)',
-                  borderColor: 'var(--border-subtle)'
-                }}
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-xs font-semibold tracking-wider uppercase" style={{ color: 'var(--text-muted)' }}>
-                    Wi-Fi ({selectedInterface.name})
-                  </h3>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={scanningWifi}
-                      onClick={() => void scanWifi(selectedInterface.name)}
-                      className="flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border px-3 text-xs font-medium hover:bg-[var(--bg-hover)] disabled:opacity-50"
-                      style={{ borderColor: 'var(--border-subtle)' }}
-                    >
-                      <Icon
-                        icon={scanningWifi ? 'lucide:loader-circle' : 'lucide:radar'}
-                        className={scanningWifi ? 'h-3.5 w-3.5 animate-spin' : 'h-3.5 w-3.5'}
-                      />
-                      Scan Wi-Fi
-                    </button>
-                    {selectedInterface.connectedSsid && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void handleDisconnectWifi()}
-                        className="flex h-9 cursor-pointer items-center rounded-lg border border-red-500/40 bg-red-500/10 px-3 text-xs font-medium text-red-400 hover:bg-red-500/20 disabled:opacity-50"
-                      >
-                        Disconnect
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                {wifiNetworks.length > 0 && (
-                  <div className="flex max-h-36 flex-col gap-1 overflow-y-auto" data-testid="wifi-networks-list">
-                    {wifiNetworks.map((net) => (
-                      <button
-                        key={`${net.ssid}-${net.bssid}`}
-                        type="button"
-                        onClick={() => setSsid(net.ssid)}
-                        className={cn(
-                          'flex cursor-pointer items-center justify-between rounded-lg border px-3 py-2 text-xs hover:bg-[var(--bg-hover)]',
-                          ssid === net.ssid && 'border-[var(--accent)] bg-[var(--accent-soft)]'
-                        )}
-                        style={ssid !== net.ssid ? { borderColor: 'var(--border-subtle)' } : undefined}
-                      >
-                        <span className="truncate font-medium">{net.ssid}</span>
-                        <span style={{ color: 'var(--text-muted)' }}>
-                          {net.signalPercent}% · {net.security}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <label className="flex flex-col gap-1 text-xs font-medium">
-                    SSID
+            {form.mode === 'static' ? (
+              <div className="grid gap-3 sm:grid-cols-2">
+                {IP_FIELDS.map(({ key, label, placeholder, inputMode }) => (
+                  <Field key={key} id={ipFieldId(key)} label={label} error={ipErrors[key]}>
                     <input
                       type="text"
-                      value={ssid}
-                      onChange={(e) => setSsid(e.target.value)}
-                      placeholder="Network name"
-                      className="h-10 rounded-lg border px-3 text-sm outline-none focus:border-[var(--accent)]"
-                      style={{
-                        backgroundColor: 'var(--bg-surface)',
-                        borderColor: 'var(--border-subtle)'
-                      }}
+                      inputMode={inputMode}
+                      {...fieldA11y(ipFieldId(key), { error: ipErrors[key] })}
+                      value={form[key]}
+                      onChange={(e) => updateField(key, e.target.value)}
+                      placeholder={placeholder}
+                      autoComplete="off"
+                      spellCheck={false}
+                      className="settings-field font-mono"
                     />
-                  </label>
-                  <label className="flex flex-col gap-1 text-xs font-medium">
-                    Wi-Fi Password
-                    <div className="flex items-center gap-1.5">
-                      <input
-                        type={showWifiPassword ? 'text' : 'password'}
-                        value={wifiPassword}
-                        onChange={(e) => setWifiPassword(e.target.value)}
-                        placeholder="Optional for open networks"
-                        className="h-10 min-w-0 flex-1 rounded-lg border px-3 text-sm outline-none focus:border-[var(--accent)]"
-                        style={{
-                          backgroundColor: 'var(--bg-surface)',
-                          borderColor: 'var(--border-subtle)'
-                        }}
-                      />
-                      <button
-                        type="button"
-                        aria-label={showWifiPassword ? 'Hide Wi-Fi password' : 'Show Wi-Fi password'}
-                        onClick={() => setShowWifiPassword((prev) => !prev)}
-                        className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-lg border hover:bg-[var(--bg-hover)]"
-                        style={{ borderColor: 'var(--border-subtle)' }}
-                      >
-                        <Icon icon={showWifiPassword ? 'lucide:eye-off' : 'lucide:eye'} className="h-4 w-4" />
-                      </button>
-                    </div>
-                  </label>
-                </div>
-
-                <div className="flex items-center justify-between">
-                  <label htmlFor="wifi-hidden" className="flex cursor-pointer items-center gap-2 text-xs font-medium">
-                    <Switch.Root
-                      id="wifi-hidden"
-                      checked={isHidden}
-                      onCheckedChange={setIsHidden}
-                      className="relative h-6 w-10 cursor-pointer rounded-full border border-transparent transition-colors data-[state=checked]:bg-[var(--accent)] data-[state=unchecked]:bg-zinc-600"
-                    >
-                      <Switch.Thumb className="block h-4.5 w-4.5 translate-x-0.5 rounded-full bg-white shadow transition-transform data-[state=checked]:translate-x-[18px]" />
-                    </Switch.Root>
-                    Hidden network
-                  </label>
-
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleConnectWifi()}
-                    className="touch-target cursor-pointer rounded-xl px-4 text-xs font-semibold text-white disabled:opacity-50"
-                    style={{ backgroundColor: 'var(--accent)' }}
-                  >
-                    Connect Wi-Fi
-                  </button>
-                </div>
-              </section>
+                  </Field>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                The address, gateway and DNS are assigned automatically by your router.
+              </p>
             )}
 
-            {selectedInterface && (
-              <section
-                className="flex flex-col gap-3 rounded-xl border p-4"
-                style={{
-                  backgroundColor: 'var(--bg-elevated)',
-                  borderColor: 'var(--border-subtle)'
-                }}
+            <StatusBanner status={ipStatus} testId="network-ip-status" onDismiss={() => setIpStatus(null)} />
+
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button variant="ghost" icon="lucide:undo-2" disabled={!ipDirty || applying} onClick={handleRevert}>
+                Revert
+              </Button>
+              <Button
+                variant="primary"
+                icon="lucide:check"
+                loading={applying}
+                disabled={!ipDirty || actionBusy}
+                onClick={() => void handleApplyIp()}
               >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h3 className="text-xs font-semibold tracking-wider uppercase" style={{ color: 'var(--text-muted)' }}>
-                      IPv4 Configuration ({selectedInterface.name})
-                    </h3>
-                    {selectedInterface.mac && (
-                      <div className="mt-0.5 font-mono text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                        MAC: {selectedInterface.mac}
-                      </div>
-                    )}
-                  </div>
-                  <div className="flex rounded-lg border p-0.5" style={{ borderColor: 'var(--border-subtle)' }}>
-                    {(['dhcp', 'static'] as const).map((mode) => (
-                      <button
-                        key={mode}
-                        type="button"
-                        aria-pressed={ipMode === mode}
-                        onClick={() => setIpMode(mode)}
-                        className={cn(
-                          'h-8 cursor-pointer rounded-md px-3 text-xs font-medium uppercase',
-                          ipMode === mode ? 'bg-[var(--accent)] text-white' : 'hover:bg-[var(--bg-hover)]'
-                        )}
-                      >
-                        {mode}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {ipMode === 'static' && (
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <label className="flex flex-col gap-1 text-xs font-medium">
-                      IP Address
-                      <input
-                        type="text"
-                        value={ipAddress}
-                        onChange={(e) => setIpAddress(e.target.value)}
-                        placeholder="10.0.10.50"
-                        className="h-10 rounded-lg border px-3 text-sm outline-none focus:border-[var(--accent)]"
-                        style={{
-                          backgroundColor: 'var(--bg-surface)',
-                          borderColor: 'var(--border-subtle)'
-                        }}
-                      />
-                    </label>
-                    <label className="flex flex-col gap-1 text-xs font-medium">
-                      Subnet Mask
-                      <input
-                        type="text"
-                        value={subnetMask}
-                        onChange={(e) => setSubnetMask(e.target.value)}
-                        placeholder="255.255.255.0"
-                        className="h-10 rounded-lg border px-3 text-sm outline-none focus:border-[var(--accent)]"
-                        style={{
-                          backgroundColor: 'var(--bg-surface)',
-                          borderColor: 'var(--border-subtle)'
-                        }}
-                      />
-                    </label>
-                    <label className="flex flex-col gap-1 text-xs font-medium">
-                      Gateway
-                      <input
-                        type="text"
-                        value={gateway}
-                        onChange={(e) => setGateway(e.target.value)}
-                        placeholder="10.0.10.1"
-                        className="h-10 rounded-lg border px-3 text-sm outline-none focus:border-[var(--accent)]"
-                        style={{
-                          backgroundColor: 'var(--bg-surface)',
-                          borderColor: 'var(--border-subtle)'
-                        }}
-                      />
-                    </label>
-                    <label className="flex flex-col gap-1 text-xs font-medium">
-                      DNS Servers
-                      <input
-                        type="text"
-                        value={dns}
-                        onChange={(e) => setDns(e.target.value)}
-                        placeholder="1.1.1.1, 8.8.8.8"
-                        className="h-10 rounded-lg border px-3 text-sm outline-none focus:border-[var(--accent)]"
-                        style={{
-                          backgroundColor: 'var(--bg-surface)',
-                          borderColor: 'var(--border-subtle)'
-                        }}
-                      />
-                    </label>
-                  </div>
-                )}
-
-                <div className="flex justify-end">
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleApplyIp()}
-                    className="touch-target cursor-pointer rounded-xl px-4 text-xs font-semibold text-white disabled:opacity-50"
-                    style={{ backgroundColor: 'var(--accent)' }}
-                  >
-                    Apply IP Settings
-                  </button>
-                </div>
-              </section>
-            )}
+                {applying ? 'Applying…' : 'Apply IP Settings'}
+              </Button>
+            </div>
           </div>
-        </Dialog.Content>
-        <VirtualKeyboard floating />
-      </Dialog.Portal>
-    </Dialog.Root>
+        </SettingsSection>
+      )}
+
+      {confirmDialog}
+    </SettingsDialogShell>
   )
 }

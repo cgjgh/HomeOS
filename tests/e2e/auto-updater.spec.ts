@@ -31,9 +31,10 @@ test.describe('In-App Auto-Updater', () => {
 
     try {
       const page = await app.firstWindow()
-      await page.getByTestId('sidebar').getByRole('button', { name: 'App Settings' }).click()
+      await page.getByTestId('sidebar').getByRole('button', { name: 'Settings' }).click()
       const dialog = page.getByRole('dialog')
 
+      await dialog.getByRole('tab', { name: 'Updates' }).click()
       await dialog.getByRole('button', { name: 'Check for Updates' }).click()
       await expect(dialog.getByTestId('updater-status-text')).toContainText(
         'Auto-updates are available in packaged builds.'

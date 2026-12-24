@@ -8,6 +8,7 @@ export function Sidebar(): React.JSX.Element {
   const collapsed = useAppStore((s) => s.settings.sidebarCollapsed)
   const appInfo = useAppStore((s) => s.appInfo)
   const activeDialog = useAppStore((s) => s.activeDialog)
+  const dialogParent = useAppStore((s) => s.dialogParent)
   const requestProtectedDialog = useAppStore((s) => s.requestProtectedDialog)
 
   const config = useServicesStore((s) => s.config)
@@ -132,47 +133,18 @@ export function Sidebar(): React.JSX.Element {
 
         <button
           type="button"
-          onClick={() => requestProtectedDialog('keyboard-settings')}
-          aria-label="Keyboard Settings"
-          title="Keyboard Settings"
-          className={cn(
-            'touch-target flex cursor-pointer items-center gap-3 rounded-xl px-3 text-sm font-medium transition-colors hover:bg-[var(--bg-hover)]',
-            collapsed && 'justify-center px-0',
-            activeDialog === 'keyboard-settings' && 'bg-[var(--bg-hover)]'
-          )}
-        >
-          <Icon icon="lucide:keyboard" className="h-5 w-5 shrink-0" />
-          {!collapsed && <span className="truncate">Keyboard</span>}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => requestProtectedDialog('network-settings')}
-          aria-label="Network Settings"
-          title="Network Settings"
-          className={cn(
-            'touch-target flex cursor-pointer items-center gap-3 rounded-xl px-3 text-sm font-medium transition-colors hover:bg-[var(--bg-hover)]',
-            collapsed && 'justify-center px-0',
-            activeDialog === 'network-settings' && 'bg-[var(--bg-hover)]'
-          )}
-        >
-          <Icon icon="lucide:network" className="h-5 w-5 shrink-0" />
-          {!collapsed && <span className="truncate">Network</span>}
-        </button>
-
-        <button
-          type="button"
           onClick={() => requestProtectedDialog('app-settings')}
-          aria-label="App Settings"
-          title="App Settings"
+          aria-label="Settings"
+          title="Settings"
           className={cn(
             'touch-target flex cursor-pointer items-center gap-3 rounded-xl px-3 text-sm font-medium transition-colors hover:bg-[var(--bg-hover)]',
             collapsed && 'justify-center px-0',
-            activeDialog === 'app-settings' && 'bg-[var(--bg-hover)]'
+            (activeDialog === 'app-settings' || dialogParent === 'app-settings') &&
+              'bg-[var(--bg-hover)]'
           )}
         >
           <Icon icon="lucide:settings" className="h-5 w-5 shrink-0" />
-          {!collapsed && <span className="truncate">App Settings</span>}
+          {!collapsed && <span className="truncate">Settings</span>}
         </button>
 
         <button

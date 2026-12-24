@@ -111,6 +111,7 @@ import type { LockScreenController } from '../security/lockScreenController'
 import type { TlsTrustStore } from '../security/tlsTrustStore'
 import { checkServicesHealth } from '../services/healthChecker'
 import { serializeServicesYaml, validateServicesYaml } from '../services/servicesValidator'
+import type { AutoBrightnessController } from '../system/autoBrightnessController'
 import type { SystemAdapter } from '../system/types'
 import type { UpdaterController } from '../updater/updaterController'
 import type { ViewManager } from '../views/viewManager'
@@ -127,6 +128,7 @@ export interface RegisterHandlersDeps {
   tlsTrustStore: TlsTrustStore
   lockScreenController: LockScreenController
   systemAdapter: SystemAdapter
+  autoBrightnessController?: Pick<AutoBrightnessController, 'setEnabled'>
   updaterController: UpdaterController
   wallpaperManager: WallpaperManager
   weatherManager: WeatherManager
@@ -134,6 +136,8 @@ export interface RegisterHandlersDeps {
   effects: WindowEffectsController
   logger: AppLogger
   isTestMode?: boolean
+  lowMemoryMode?: boolean
+  resolveEffectiveMaxWarmViews?: (requested: number) => number
   getMainWindow: () => BrowserWindow | null
   getBootSettings: () => AppSettings
   getInitialLoadRecovery: () => { recovered: boolean; error?: string }
@@ -150,6 +154,7 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
     tlsTrustStore,
     lockScreenController,
     systemAdapter,
+    autoBrightnessController,
     updaterController,
     wallpaperManager,
     weatherManager,
@@ -157,12 +162,16 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
     effects,
     logger,
     isTestMode = false,
+    lowMemoryMode = false,
+    resolveEffectiveMaxWarmViews,
     getMainWindow,
     getBootSettings,
     getInitialLoadRecovery,
     getCurrentSettings,
     setCurrentSettings
   } = deps
+
+  const capMaxWarmViews = resolveEffectiveMaxWarmViews ?? ((requested: number) => requested)
 
   registerIpcHandler<void, AppInfo>(ipcMain, IPC_CHANNELS.APP_GET_INFO, null, () => {
     const win = getMainWindow()
@@ -199,7 +208,11 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
       setCurrentSettings(saved)
 
       if (saved.maxWarmViews !== current.maxWarmViews) {
-        viewManager.setMaxWarmViews(saved.maxWarmViews)
+        viewManager.setMaxWarmViews(capMaxWarmViews(saved.maxWarmViews))
+      }
+
+      if (saved.autoBrightness !== current.autoBrightness) {
+        await autoBrightnessController?.setEnabled(saved.autoBrightness)
       }
 
       if (saved.allowPrereleaseUpdates !== current.allowPrereleaseUpdates) {
@@ -232,7 +245,8 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
     const current = getCurrentSettings()
     const defaults = settingsStore.reset({ backup: current.backupOnSave })
     setCurrentSettings(defaults)
-    viewManager.setMaxWarmViews(defaults.maxWarmViews)
+    viewManager.setMaxWarmViews(capMaxWarmViews(defaults.maxWarmViews))
+    await autoBrightnessController?.setEnabled(defaults.autoBrightness)
 
     const win = getMainWindow()
     if (win && !win.isDestroyed()) {
@@ -514,7 +528,18 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
     ipcMain,
     IPC_CHANNELS.HARDWARE_SET_BRIGHTNESS,
     SetBrightnessInputSchema,
-    (input) => systemAdapter.setBrightness(input.percent)
+    async (input) => {
+      const current = getCurrentSettings()
+      if (current.autoBrightness) {
+        const updated = settingsStore.save(
+          { ...current, autoBrightness: false },
+          { backup: current.backupOnSave }
+        )
+        setCurrentSettings(updated)
+        await autoBrightnessController?.setEnabled(false)
+      }
+      return systemAdapter.setBrightness(input.percent)
+    }
   )
 
   registerIpcHandler<void, BlankScreenResult>(
@@ -646,7 +671,8 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
       const backup = getCurrentSettings().backupOnSave
       const savedSettings = settingsStore.save(parsedBundle.appSettings, { backup })
       setCurrentSettings(savedSettings)
-      viewManager.setMaxWarmViews(savedSettings.maxWarmViews)
+      viewManager.setMaxWarmViews(capMaxWarmViews(savedSettings.maxWarmViews))
+      await autoBrightnessController?.setEnabled(savedSettings.autoBrightness)
 
       const win = getMainWindow()
       if (win && !win.isDestroyed()) {
@@ -703,6 +729,7 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
           heapTotal: toMb(mem.heapTotal)
         },
         warmViewCount: viewManager.getPoolStatus().warmServiceIds.length,
+        lowMemoryMode: Boolean(lowMemoryMode),
         logFilePath: logger.getLogFilePath(),
         recentLogs: logger.readRecentLines(30)
       }

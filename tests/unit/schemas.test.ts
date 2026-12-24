@@ -23,6 +23,7 @@ describe('shared schemas', () => {
       keyboardScale: 'normal',
       startupServiceId: null,
       enableHealthChecks: true,
+      autoBrightness: false,
       autoCheckUpdates: true,
       allowPrereleaseUpdates: false
     })

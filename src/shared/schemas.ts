@@ -21,6 +21,7 @@ export const AppSettingsSchema = z.object({
   keyboardScale: KeyboardScaleSchema.default('normal'),
   startupServiceId: z.string().nullable().default(null),
   enableHealthChecks: z.boolean().default(true),
+  autoBrightness: z.boolean().default(false),
   autoCheckUpdates: z.boolean().default(true),
   allowPrereleaseUpdates: z.boolean().default(false)
 })

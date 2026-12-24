@@ -70,14 +70,17 @@ test.describe('Lock Screen, Touch PIN Pad & Admin Protection', () => {
 
     try {
       const page = await app.firstWindow()
-      await page.getByTestId('sidebar').getByRole('button', { name: 'App Settings' }).click()
+      await page.getByTestId('sidebar').getByRole('button', { name: 'Settings' }).click()
       const dialog = page.getByRole('dialog')
+      await dialog.getByRole('tab', { name: 'Security' }).click()
 
       await dialog.getByLabel('New Password').fill('home')
       await dialog.getByLabel('Confirm Password').fill('home')
-      await dialog.getByLabel('Enable Inactivity Lock').click()
-      await dialog.getByRole('button', { name: 'Save Lock Settings' }).click()
-      await expect(dialog.getByTestId('lock-settings-status')).toContainText('saved')
+      await dialog.getByRole('button', { name: 'Set Password' }).click()
+      await expect(dialog.getByTestId('lock-settings-status')).toContainText('Password set')
+
+      await dialog.getByLabel('Inactivity Lock').click()
+      await expect(dialog.getByLabel('Inactivity Lock')).toBeChecked()
 
       // Verify password is scrypt-hashed on disk (NO plaintext!)
       const lockFile = path.join(userDataDir, 'config', 'lock-screen.json')
@@ -207,20 +210,24 @@ test.describe('Lock Screen, Touch PIN Pad & Admin Protection', () => {
 
     try {
       const page = await app.firstWindow()
-      await page.getByTestId('sidebar').getByRole('button', { name: 'App Settings' }).click()
+      await page.getByTestId('sidebar').getByRole('button', { name: 'Settings' }).click()
       const settingsDialog = page.getByRole('dialog')
+      await settingsDialog.getByRole('tab', { name: 'Security' }).click()
 
       await settingsDialog.locator('#lock-new-password').fill('2468')
       await settingsDialog.locator('#lock-confirm-password').fill('2468')
+      await settingsDialog.getByRole('button', { name: 'Set Password' }).click()
+      await expect(settingsDialog.getByTestId('lock-settings-status')).toContainText('Password set')
+
       await settingsDialog.locator('#lock-protect-admin').click()
+      await expect(settingsDialog.locator('#lock-protect-admin')).toBeChecked()
       await settingsDialog.locator('#lock-pin-pad').click()
-      await settingsDialog.getByRole('button', { name: 'Save Lock Settings' }).click()
-      await expect(settingsDialog.getByTestId('lock-settings-status')).toContainText('saved')
+      await expect(settingsDialog.locator('#lock-pin-pad')).toBeChecked()
 
       await settingsDialog.getByRole('button', { name: 'Close settings' }).click()
 
-      // Re-opening App Settings now prompts AdminGateDialog with Touch PIN Pad
-      await page.getByTestId('sidebar').getByRole('button', { name: 'App Settings' }).click()
+      // Re-opening Settings now prompts AdminGateDialog with Touch PIN Pad
+      await page.getByTestId('sidebar').getByRole('button', { name: 'Settings' }).click()
       const gate = page.getByTestId('admin-gate-dialog')
       await expect(gate).toBeVisible()
       await expect(gate.getByTestId('pin-pad')).toBeVisible()
@@ -232,11 +239,14 @@ test.describe('Lock Screen, Touch PIN Pad & Admin Protection', () => {
 
       const reopened = page.getByRole('dialog')
       await expect(reopened).toBeVisible()
-      await expect(reopened.getByRole('heading', { name: 'Application Settings' })).toBeVisible()
+      await expect(reopened.getByRole('heading', { name: 'Settings' })).toBeVisible()
 
       // Remove password cleanly
-      await reopened.locator('#lock-current-password').fill('2468')
+      await reopened.getByRole('tab', { name: 'Security' }).click()
       await reopened.getByTestId('lock-clear-password-btn').click()
+      const confirmDialog = page.getByRole('alertdialog')
+      await confirmDialog.getByLabel('Current password').fill('2468')
+      await confirmDialog.getByRole('button', { name: 'Remove Password' }).click()
       await expect(reopened.getByTestId('lock-settings-status')).toContainText('removed')
     } finally {
       await app.close()

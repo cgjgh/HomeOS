@@ -95,7 +95,7 @@ test.describe('Services Catalog, Search & Health Checks', () => {
       await dialog.getByRole('button', { name: 'Add Group' }).click()
       await dialog.getByLabel('Group Name').fill('PLC Lab')
 
-      await dialog.getByRole('button', { name: 'Add Service' }).click()
+      await dialog.getByRole('button', { name: 'Add Service', exact: true }).click()
       await dialog.getByLabel('Service Name').fill('Weidmüller PLC')
       await dialog.getByLabel('Service URL').fill('https://10.0.60.120/')
       await dialog.getByLabel('Pin to sidebar').click()
@@ -139,10 +139,9 @@ test.describe('Services Catalog, Search & Health Checks', () => {
 
       const editor = dialog.getByTestId('yaml-editor')
       await editor.fill('groups: [unterminated')
-      await dialog.getByRole('button', { name: 'Validate' }).click()
 
       await expect(dialog.getByTestId('yaml-validation-banner')).toContainText('YAML syntax error')
-      await expect(dialog.getByRole('button', { name: 'Save YAML' })).toBeDisabled()
+      await expect(dialog.getByRole('button', { name: 'Save Changes' })).toBeDisabled()
 
       const validYaml = [
         'groups:',
@@ -157,10 +156,9 @@ test.describe('Services Catalog, Search & Health Checks', () => {
       ].join('\n')
 
       await editor.fill(validYaml)
-      await dialog.getByRole('button', { name: 'Validate' }).click()
       await expect(dialog.getByTestId('yaml-validation-banner')).toContainText('Valid YAML')
 
-      await dialog.getByRole('button', { name: 'Save YAML' }).click()
+      await dialog.getByRole('button', { name: 'Save Changes' }).click()
       await expect(dialog.getByText('services.yaml saved successfully.')).toBeVisible()
       await dialog.getByRole('button', { name: 'Close service manager' }).click()
 

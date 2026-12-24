@@ -22,7 +22,8 @@ describe('VirtualKeyboard & KeyboardSettingsDialog', () => {
       requiresRestart: false,
       restartReasons: [],
       searchQuery: '',
-      activeDialog: null
+      activeDialog: null,
+      dialogParent: null
     })
     useServicesStore.setState({
       config: { groups: [] },
@@ -79,7 +80,10 @@ describe('VirtualKeyboard & KeyboardSettingsDialog', () => {
     const user = userEvent.setup()
     render(<App />)
 
-    await user.click(within(await screen.findByTestId('sidebar')).getByRole('button', { name: 'Keyboard Settings' }))
+    await user.click(within(await screen.findByTestId('sidebar')).getByRole('button', { name: 'Settings' }))
+    const settingsDialog = await screen.findByTestId('app-settings-dialog')
+    await user.click(within(settingsDialog).getByRole('tab', { name: 'Device' }))
+    await user.click(within(settingsDialog).getByRole('button', { name: 'Virtual Keyboard' }))
     const dialog = await screen.findByTestId('keyboard-settings-dialog')
 
     const numInput = within(dialog).getByLabelText('Test Numeric Input')
@@ -91,7 +95,7 @@ describe('VirtualKeyboard & KeyboardSettingsDialog', () => {
     await user.click(within(kb).getByRole('button', { name: '4' }))
     await user.click(within(kb).getByRole('button', { name: '2' }))
 
-    expect(numInput).toHaveValue(42)
+    expect(numInput).toHaveValue('42')
     // Dialog must remain open while tapping virtual keyboard keys
     expect(dialog).toBeInTheDocument()
   })
@@ -112,7 +116,10 @@ describe('VirtualKeyboard & KeyboardSettingsDialog', () => {
     const user = userEvent.setup()
     render(<App />)
 
-    await user.click(within(await screen.findByTestId('sidebar')).getByRole('button', { name: 'Keyboard Settings' }))
+    await user.click(within(await screen.findByTestId('sidebar')).getByRole('button', { name: 'Settings' }))
+    const settingsDialog = await screen.findByTestId('app-settings-dialog')
+    await user.click(within(settingsDialog).getByRole('tab', { name: 'Device' }))
+    await user.click(within(settingsDialog).getByRole('button', { name: 'Virtual Keyboard' }))
     const dialog = await screen.findByTestId('keyboard-settings-dialog')
 
     const textInput = within(dialog).getByLabelText('Test Text Input')
@@ -131,7 +138,7 @@ describe('VirtualKeyboard & KeyboardSettingsDialog', () => {
     expect(screen.getByTestId('virtual-keyboard')).toHaveAttribute('data-layout', 'numeric')
 
     // Focusing a non-editable element auto-hides the keyboard
-    await user.click(within(dialog).getByRole('button', { name: 'Reset Defaults' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Compact' }))
     await waitFor(() => {
       expect(screen.queryByTestId('virtual-keyboard')).not.toBeInTheDocument()
     })
@@ -196,7 +203,10 @@ describe('VirtualKeyboard & KeyboardSettingsDialog', () => {
     const user = userEvent.setup()
     render(<App />)
 
-    await user.click(await screen.findByRole('button', { name: 'Keyboard Settings' }))
+    await user.click(await screen.findByRole('button', { name: 'Settings' }))
+    const settingsDialog = await screen.findByTestId('app-settings-dialog')
+    await user.click(within(settingsDialog).getByRole('tab', { name: 'Device' }))
+    await user.click(within(settingsDialog).getByRole('button', { name: 'Virtual Keyboard' }))
     const dialog = await screen.findByTestId('keyboard-settings-dialog')
     const textInput = within(dialog).getByLabelText('Test Text Input')
     const resetBtn = within(dialog).getByRole('button', { name: 'Reset Defaults' })

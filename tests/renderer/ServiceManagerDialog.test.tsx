@@ -90,12 +90,11 @@ describe('ServiceManagerDialog', () => {
 
     const editor = within(dialog).getByTestId('yaml-editor')
     fireEvent.change(editor, { target: { value: 'groups: [unclosed' } })
-    await user.click(within(dialog).getByRole('button', { name: 'Validate' }))
 
     await waitFor(() => {
       expect(within(dialog).getByTestId('yaml-validation-banner')).toHaveTextContent(/syntax error/i)
     })
-    expect(within(dialog).getByRole('button', { name: 'Save YAML' })).toBeDisabled()
+    expect(within(dialog).getByRole('button', { name: 'Save Changes' })).toBeDisabled()
 
     const validYaml = [
       'groups:',
@@ -107,17 +106,56 @@ describe('ServiceManagerDialog', () => {
     ].join('\n')
 
     fireEvent.change(editor, { target: { value: validYaml } })
-    await user.click(within(dialog).getByRole('button', { name: 'Validate' }))
 
     await waitFor(() => {
       expect(within(dialog).getByTestId('yaml-validation-banner')).toHaveTextContent('Valid YAML')
     })
 
-    await user.click(within(dialog).getByRole('button', { name: 'Save YAML' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Save Changes' }))
     await waitFor(() => {
       expect(api.saveServices).toHaveBeenCalledWith({ rawYaml: validYaml })
     })
     expect(await within(dialog).findByText('services.yaml saved successfully.')).toBeInTheDocument()
+  })
+
+  it('guards unsaved changes on cancel, syncs Visual to YAML, and confirms group deletion', async () => {
+    createMockHomeOsApi()
+    const user = userEvent.setup()
+    render(<App />)
+
+    await waitFor(() => expect(screen.getAllByTestId('service-card')).toHaveLength(6))
+    await user.click(within(screen.getByTestId('sidebar')).getByRole('button', { name: 'Manage Services' }))
+
+    const dialog = await screen.findByTestId('service-manager-dialog')
+    await user.click(within(dialog).getByRole('button', { name: 'Add Group' }))
+    const groupNameInput = within(dialog).getByLabelText('Group Name')
+    await user.clear(groupNameInput)
+    await user.type(groupNameInput, 'Synced Lab')
+
+    expect(within(dialog).getByTestId('unsaved-changes-chip')).toBeInTheDocument()
+
+    // Cancel prompts discard confirmation; Keep Editing keeps the dialog open
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    let confirmDialog = await screen.findByRole('alertdialog')
+    await user.click(within(confirmDialog).getByRole('button', { name: 'Keep Editing' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+    expect(dialog).toBeInTheDocument()
+
+    // Visual edits sync into the YAML tab
+    await user.click(within(dialog).getByRole('tab', { name: 'YAML Editor' }))
+    expect((within(dialog).getByTestId('yaml-editor') as HTMLTextAreaElement).value).toContain('Synced Lab')
+
+    // Switch back and confirm Delete Group
+    await waitFor(() => {
+      expect(within(dialog).getByTestId('yaml-validation-banner')).toHaveTextContent('Valid YAML')
+    })
+    await user.click(within(dialog).getByRole('tab', { name: 'Visual Editor' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Delete group Synced Lab' }))
+    confirmDialog = await screen.findByRole('alertdialog')
+    await user.click(within(confirmDialog).getByRole('button', { name: 'Delete Group' }))
+    await waitFor(() => {
+      expect(within(dialog).queryByText('Synced Lab')).not.toBeInTheDocument()
+    })
   })
 
   it('browses, searches, filters, and selects icons via the offline IconPicker', async () => {

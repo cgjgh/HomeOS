@@ -166,11 +166,13 @@ test.describe('Shell, Security Posture & App Settings', () => {
     const app1 = await launchHomeOs(userDataDir)
     try {
       const page1 = await app1.firstWindow()
-      await page1.getByTestId('sidebar').getByRole('button', { name: 'App Settings' }).click()
-      await expect(page1.getByRole('dialog')).toBeVisible()
+      await page1.getByTestId('sidebar').getByRole('button', { name: 'Settings' }).click()
+      const dialog = page1.getByRole('dialog')
+      await expect(dialog).toBeVisible()
 
-      await page1.getByLabel('Reduced Motion').click()
-      await page1.getByRole('button', { name: 'Light' }).click()
+      await dialog.getByRole('tab', { name: 'Appearance' }).click()
+      await dialog.getByLabel('Reduced Motion').click()
+      await dialog.getByRole('button', { name: 'Light' }).click()
 
       await expect(page1.getByTestId('homeos-shell')).toHaveAttribute('data-reduced-motion', 'true')
       await expect(page1.getByTestId('homeos-shell')).toHaveAttribute('data-theme', 'light')
@@ -200,11 +202,12 @@ test.describe('Shell, Security Posture & App Settings', () => {
 
     try {
       const page = await app.firstWindow()
-      await page.getByTestId('sidebar').getByRole('button', { name: 'App Settings' }).click()
+      await page.getByTestId('sidebar').getByRole('button', { name: 'Settings' }).click()
+      await page.getByRole('tab', { name: 'Advanced' }).click()
       await page.getByLabel('Hardware Acceleration').click()
 
       await expect(page.getByTestId('restart-banner')).toBeVisible()
-      await expect(page.getByTestId('restart-banner')).toContainText('enableGpuAcceleration')
+      await expect(page.getByTestId('restart-banner')).toContainText('Hardware Acceleration')
 
       const backupDir = path.join(userDataDir, 'config', 'backups')
       expect(fs.existsSync(backupDir)).toBe(true)
@@ -244,23 +247,31 @@ test.describe('Shell, Security Posture & App Settings', () => {
       const page = await app.firstWindow()
       await expect(page.getByTestId('homeos-shell')).toHaveAttribute('data-theme', 'dark')
 
-      await page.getByTestId('sidebar').getByRole('button', { name: 'App Settings' }).click()
+      await page.getByTestId('sidebar').getByRole('button', { name: 'Settings' }).click()
       const closeBtn = page.getByRole('button', { name: 'Close settings' })
       await expect(closeBtn).toBeVisible()
 
-      // Focus password input to open virtual keyboard and shift dialog to top-3
+      // Switch to Security and focus password input to open virtual keyboard and shift dialog to top-3
+      await page.getByRole('tab', { name: 'Security' }).click()
       await page.locator('#lock-new-password').click()
       await expect(page.getByTestId('virtual-keyboard')).toBeVisible()
 
-      // Perform a realistic 100ms mouse hold on the Light theme button
-      const lightBtn = page.getByRole('button', { name: 'Light' })
-      await lightBtn.scrollIntoViewIfNeeded()
-      const lightBox = await lightBtn.boundingBox()
-      expect(lightBox).not.toBeNull()
-      await page.mouse.move(lightBox!.x + lightBox!.width / 2, lightBox!.y + lightBox!.height / 2)
+      // Perform a realistic 100ms mouse hold on the Appearance tab button
+      const appearanceTab = page.getByRole('tab', { name: 'Appearance' })
+      await appearanceTab.scrollIntoViewIfNeeded()
+      const appearanceBox = await appearanceTab.boundingBox()
+      expect(appearanceBox).not.toBeNull()
+      await page.mouse.move(
+        appearanceBox!.x + appearanceBox!.width / 2,
+        appearanceBox!.y + appearanceBox!.height / 2
+      )
       await page.mouse.down()
       await page.waitForTimeout(100)
       await page.mouse.up()
+
+      const lightBtn = page.getByRole('button', { name: 'Light' })
+      await expect(lightBtn).toBeVisible()
+      await lightBtn.click()
 
       await expect(page.getByTestId('homeos-shell')).toHaveAttribute('data-theme', 'light')
 

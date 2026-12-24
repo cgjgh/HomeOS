@@ -133,7 +133,10 @@ test.describe('Virtual Keyboard & Embedded Input Bridge', () => {
     const app1 = await launchHomeOs(userDataDir)
     try {
       const page1 = await app1.firstWindow()
-      await page1.getByTestId('sidebar').getByRole('button', { name: 'Keyboard Settings' }).click()
+      await page1.getByTestId('sidebar').getByRole('button', { name: 'Settings' }).click()
+      const settingsDialog = page1.getByTestId('app-settings-dialog')
+      await settingsDialog.getByRole('tab', { name: 'Device' }).click()
+      await settingsDialog.getByRole('button', { name: 'Virtual Keyboard' }).click()
       const dialog = page1.getByTestId('keyboard-settings-dialog')
       await expect(dialog).toBeVisible()
 
@@ -180,7 +183,10 @@ test.describe('Virtual Keyboard & Embedded Input Bridge', () => {
       await expect(kb).toBeHidden()
 
       // Disable Auto-Hide on Focus Loss in Keyboard Settings and verify blur keeps it open
-      await page.getByTestId('sidebar').getByRole('button', { name: 'Keyboard Settings' }).click()
+      await page.getByTestId('sidebar').getByRole('button', { name: 'Settings' }).click()
+      const settingsDialog = page.getByTestId('app-settings-dialog')
+      await settingsDialog.getByRole('tab', { name: 'Device' }).click()
+      await settingsDialog.getByRole('button', { name: 'Virtual Keyboard' }).click()
       const dialog = page.getByTestId('keyboard-settings-dialog')
       await expect(dialog).toBeVisible()
 

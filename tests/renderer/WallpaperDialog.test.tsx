@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_APP_SETTINGS } from '@shared/schemas'
 import { App } from '@/App'
 import { useAppStore } from '@/stores/useAppStore'
@@ -102,8 +102,10 @@ describe('WallpaperDialog & WallpaperLayer', () => {
     const user = userEvent.setup()
     render(<App />)
 
-    await user.click(await screen.findByRole('button', { name: 'App Settings' }))
-    await user.click(await screen.findByRole('button', { name: 'Customize Wallpaper' }))
+    await user.click(await screen.findByRole('button', { name: 'Settings' }))
+    const settingsDialog = await screen.findByTestId('app-settings-dialog')
+    await user.click(within(settingsDialog).getByRole('tab', { name: 'Appearance' }))
+    await user.click(within(settingsDialog).getByRole('button', { name: 'Wallpaper' }))
 
     const dialog = await screen.findByTestId('wallpaper-dialog')
     await user.click(within(dialog).getByRole('button', { name: 'Presets' }))
@@ -113,6 +115,11 @@ describe('WallpaperDialog & WallpaperLayer', () => {
     await user.click(within(dialog).getByRole('tab', { name: 'Lockscreen' }))
     await user.click(within(dialog).getByLabelText('Use Same Wallpaper as Homescreen'))
     await user.click(within(dialog).getByRole('button', { name: 'Done' }))
+    await waitFor(() => expect(screen.queryByTestId('wallpaper-dialog')).not.toBeInTheDocument())
+    expect(await screen.findByTestId('app-settings-dialog')).toBeInTheDocument()
+    act(() => {
+      useAppStore.getState().closeAllDialogs()
+    })
 
     // Simulate locked screen
     act(() => {
@@ -124,5 +131,67 @@ describe('WallpaperDialog & WallpaperLayer', () => {
       'data-wallpaper-source',
       'sunset-ridge'
     )
+  })
+
+  it('asks for confirmation before deleting a library image and reports the result', async () => {
+    const api = createMockHomeOsApi()
+    const user = userEvent.setup()
+    render(<App />)
+
+    await user.click(await screen.findByRole('button', { name: 'Wallpaper' }))
+    const dialog = await screen.findByTestId('wallpaper-dialog')
+    await user.click(within(dialog).getByRole('button', { name: 'My Images' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Upload Image' }))
+    expect(await within(dialog).findByText('Image added and applied.')).toBeInTheDocument()
+
+    const list = await within(dialog).findByTestId('wallpaper-library-list')
+    const deleteButton = within(list).getByRole('button', { name: 'Delete Uploaded 1' })
+
+    // Cancel keeps the image
+    await user.click(deleteButton)
+    let confirmDialog = await screen.findByRole('alertdialog')
+    await user.click(within(confirmDialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+    expect(api.deleteWallpaperImage).not.toHaveBeenCalled()
+
+    // Confirm deletes it
+    await user.click(within(list).getByRole('button', { name: 'Delete Uploaded 1' }))
+    confirmDialog = await screen.findByRole('alertdialog')
+    await user.click(within(confirmDialog).getByRole('button', { name: 'Delete Image' }))
+    await waitFor(() => {
+      expect(api.deleteWallpaperImage).toHaveBeenCalledWith('local-mock-1')
+      expect(within(dialog).queryByTestId('wallpaper-library-list')).not.toBeInTheDocument()
+    })
+    expect(within(dialog).getByRole('status')).toHaveTextContent('Deleted "Uploaded 1".')
+  })
+
+  it('shows import errors with a dismissible banner and clears them on the next action', async () => {
+    const api = createMockHomeOsApi()
+    vi.mocked(api.importWallpaperImage).mockResolvedValueOnce({
+      ok: false,
+      error: { code: 'IMPORT_FAILED', message: 'Unsupported image format.' }
+    } as never)
+    const user = userEvent.setup()
+    render(<App />)
+
+    await user.click(await screen.findByRole('button', { name: 'Wallpaper' }))
+    const dialog = await screen.findByTestId('wallpaper-dialog')
+    await user.click(within(dialog).getByRole('button', { name: 'My Images' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Upload Image' }))
+
+    const alert = await within(dialog).findByRole('alert')
+    expect(alert).toHaveTextContent('Unsupported image format.')
+    await user.click(within(alert).getByRole('button', { name: 'Dismiss message' }))
+    expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument()
+
+    // Error again, then cleared by the next successful action
+    vi.mocked(api.importWallpaperImage).mockResolvedValueOnce({
+      ok: false,
+      error: { code: 'IMPORT_FAILED', message: 'Unsupported image format.' }
+    } as never)
+    await user.click(within(dialog).getByRole('button', { name: 'Upload Image' }))
+    expect(await within(dialog).findByRole('alert')).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: 'Presets' }))
+    await waitFor(() => expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument())
   })
 })

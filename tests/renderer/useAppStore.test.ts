@@ -79,4 +79,23 @@ describe('useAppStore', () => {
     expect(ok).toBe(false)
     expect(useAppStore.getState().error).toBe('Bad value')
   })
+
+  it('tracks dialogParent for sub-dialogs and returns to parent on closeDialog', () => {
+    useAppStore.getState().openDialog('app-settings')
+    expect(useAppStore.getState().activeDialog).toBe('app-settings')
+    expect(useAppStore.getState().dialogParent).toBeNull()
+
+    useAppStore.getState().openSubDialog('wallpaper-settings')
+    expect(useAppStore.getState().activeDialog).toBe('wallpaper-settings')
+    expect(useAppStore.getState().dialogParent).toBe('app-settings')
+
+    useAppStore.getState().closeDialog()
+    expect(useAppStore.getState().activeDialog).toBe('app-settings')
+    expect(useAppStore.getState().dialogParent).toBeNull()
+
+    useAppStore.getState().openSubDialog('network-settings')
+    useAppStore.getState().closeAllDialogs()
+    expect(useAppStore.getState().activeDialog).toBeNull()
+    expect(useAppStore.getState().dialogParent).toBeNull()
+  })
 })
