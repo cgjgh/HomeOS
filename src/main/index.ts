@@ -1,6 +1,7 @@
 import { join } from 'node:path'
 import { app, BrowserWindow, ipcMain } from 'electron'
 import { IPC_CHANNELS } from '@shared/channels'
+import { VIEW_INPUT_CHANNELS } from '@shared/viewInputChannels'
 import { AppSettingsSchema, DEFAULT_APP_SETTINGS, type AppSettings } from '@shared/schemas'
 import { ConfigStore } from './config/configStore'
 import { registerIpcHandlers } from './ipc/registerHandlers'
@@ -83,6 +84,22 @@ if (!gotSingleInstanceLock) {
   }
 
   app.whenReady().then(() => {
+    // Forward focus/blur events strictly from the currently active managed WebContentsView
+    ipcMain.on(VIEW_INPUT_CHANNELS.FOCUS, (event, payload: { inputType?: unknown } | undefined) => {
+      const serviceId = viewManager.getServiceIdForWebContents(event.sender.id)
+      if (!serviceId || !viewManager.isActiveService(serviceId)) return
+      if (!mainWindow || mainWindow.isDestroyed()) return
+      const inputType = payload?.inputType === 'numeric' ? 'numeric' : 'text'
+      mainWindow.webContents.send(IPC_CHANNELS.KEYBOARD_VIEW_FOCUS, { serviceId, inputType })
+    })
+
+    ipcMain.on(VIEW_INPUT_CHANNELS.BLUR, (event) => {
+      const serviceId = viewManager.getServiceIdForWebContents(event.sender.id)
+      if (!serviceId || !viewManager.isActiveService(serviceId)) return
+      if (!mainWindow || mainWindow.isDestroyed()) return
+      mainWindow.webContents.send(IPC_CHANNELS.KEYBOARD_VIEW_BLUR, { serviceId })
+    })
+
     registerIpcHandlers({
       app,
       ipcMain,

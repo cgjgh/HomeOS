@@ -4,6 +4,7 @@ import { useClock } from '@/hooks/useClock'
 import { findServiceById } from '@/lib/servicesFilter'
 import { resolveTheme, useAppStore } from '@/stores/useAppStore'
 import { useServicesStore } from '@/stores/useServicesStore'
+import { useKeyboardStore } from '@/stores/useKeyboardStore'
 
 export function TopBar(): React.JSX.Element {
   const { time, date } = useClock()
@@ -20,6 +21,8 @@ export function TopBar(): React.JSX.Element {
   const config = useServicesStore((s) => s.config)
   const activeServiceId = useServicesStore((s) => s.activeServiceId)
   const selectService = useServicesStore((s) => s.selectService)
+  const keyboardVisible = useKeyboardStore((s) => s.visible)
+  const toggleKeyboard = useKeyboardStore((s) => s.toggleManual)
 
   const activeService = activeServiceId ? findServiceById(config, activeServiceId)?.service : null
   const effectiveTheme = resolveTheme(settings.theme)
@@ -129,6 +132,22 @@ export function TopBar(): React.JSX.Element {
             {date}
           </span>
         </div>
+
+        <button
+          type="button"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => toggleKeyboard()}
+          aria-label="Toggle virtual keyboard"
+          aria-pressed={keyboardVisible}
+          className={cn(
+            'touch-target flex cursor-pointer items-center justify-center rounded-lg transition-colors',
+            keyboardVisible
+              ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+              : 'hover:bg-[var(--bg-hover)]'
+          )}
+        >
+          <Icon icon="lucide:keyboard" className="h-5 w-5" />
+        </button>
 
         <button
           type="button"

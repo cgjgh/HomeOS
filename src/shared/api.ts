@@ -21,6 +21,7 @@ import type {
   ViewShowInput,
   ViewState
 } from './viewsSchemas'
+import type { ViewBlurEvent, ViewFocusEvent } from './keyboardSchemas'
 
 export interface HomeOsApi {
   getAppInfo: () => Promise<IpcResult<AppInfo>>
@@ -43,6 +44,9 @@ export interface HomeOsApi {
   listTrustedHosts: () => Promise<IpcResult<TrustedHostEntry[]>>
   trustTlsHost: (input: TlsTrustHostInput) => Promise<IpcResult<TrustedHostEntry[]>>
   revokeTlsHost: (host: string) => Promise<IpcResult<TrustedHostEntry[]>>
+  sendKeyToView: (serviceId: string, key: string) => Promise<IpcResult<boolean>>
+  onViewInputFocus: (callback: (event: ViewFocusEvent) => void) => () => void
+  onViewInputBlur: (callback: (event: ViewBlurEvent) => void) => () => void
   reload: () => Promise<IpcResult<void>>
   forceReload: () => Promise<IpcResult<void>>
   relaunch: () => Promise<IpcResult<void>>

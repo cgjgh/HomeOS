@@ -13,10 +13,14 @@ export default defineConfig({
     }
   },
   preload: {
-    // Do NOT externalize deps in preload so @shared/channels is bundled inline
-    // and the sandboxed preload has zero runtime npm imports.
+    // Do NOT externalize deps in preload so each preload script is bundled
+    // standalone with zero runtime npm imports for Electron sandbox: true.
     build: {
       rollupOptions: {
+        input: {
+          index: resolve('src/preload/index.ts'),
+          'view-input': resolve('src/preload/view-input.ts')
+        },
         output: {
           format: 'cjs'
         }

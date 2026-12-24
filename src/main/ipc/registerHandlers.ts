@@ -34,6 +34,10 @@ import {
   type ViewShowInput,
   type ViewState
 } from '@shared/viewsSchemas'
+import {
+  SendKeyToViewInputSchema,
+  type SendKeyToViewInput
+} from '@shared/keyboardSchemas'
 import type { ConfigStore } from '../config/configStore'
 import type { TlsTrustStore } from '../security/tlsTrustStore'
 import { serializeServicesYaml, validateServicesYaml } from '../services/servicesValidator'
@@ -281,6 +285,14 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
     IPC_CHANNELS.TLS_REVOKE_HOST,
     TlsRevokeHostInputSchema,
     (input) => tlsTrustStore.revoke(input.host, { backup: getCurrentSettings().backupOnSave })
+  )
+
+  // --- Virtual Keyboard Embedded-Page Input Bridge ---
+  registerIpcHandler<SendKeyToViewInput, boolean>(
+    ipcMain,
+    IPC_CHANNELS.KEYBOARD_SEND_KEY_TO_VIEW,
+    SendKeyToViewInputSchema,
+    (input) => viewManager.sendKeyboardKey(input.serviceId, input.key)
   )
 
   // --- App Lifecycle ---

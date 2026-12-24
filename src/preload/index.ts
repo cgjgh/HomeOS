@@ -10,6 +10,7 @@ import type {
   ViewShowInput,
   ViewState
 } from '@shared/viewsSchemas'
+import type { ViewBlurEvent, ViewFocusEvent } from '@shared/keyboardSchemas'
 
 const homeOsApi: HomeOsApi = {
   getAppInfo: () => ipcRenderer.invoke(IPC_CHANNELS.APP_GET_INFO),
@@ -47,6 +48,26 @@ const homeOsApi: HomeOsApi = {
   trustTlsHost: (input: TlsTrustHostInput) =>
     ipcRenderer.invoke(IPC_CHANNELS.TLS_TRUST_HOST, input),
   revokeTlsHost: (host: string) => ipcRenderer.invoke(IPC_CHANNELS.TLS_REVOKE_HOST, { host }),
+  sendKeyToView: (serviceId: string, key: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.KEYBOARD_SEND_KEY_TO_VIEW, { serviceId, key }),
+  onViewInputFocus: (callback: (event: ViewFocusEvent) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, payload: ViewFocusEvent): void => {
+      callback(payload)
+    }
+    ipcRenderer.on(IPC_CHANNELS.KEYBOARD_VIEW_FOCUS, listener)
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.KEYBOARD_VIEW_FOCUS, listener)
+    }
+  },
+  onViewInputBlur: (callback: (event: ViewBlurEvent) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, payload: ViewBlurEvent): void => {
+      callback(payload)
+    }
+    ipcRenderer.on(IPC_CHANNELS.KEYBOARD_VIEW_BLUR, listener)
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.KEYBOARD_VIEW_BLUR, listener)
+    }
+  },
   reload: () => ipcRenderer.invoke(IPC_CHANNELS.APP_RELOAD),
   forceReload: () => ipcRenderer.invoke(IPC_CHANNELS.APP_FORCE_RELOAD),
   relaunch: () => ipcRenderer.invoke(IPC_CHANNELS.APP_RELAUNCH),

@@ -5,6 +5,8 @@ import type { ThemeMode } from '@shared/schemas'
 import { cn } from '@/lib/cn'
 import { useAppStore } from '@/stores/useAppStore'
 import { useViewStore } from '@/stores/useViewStore'
+import { useKeyboardStore } from '@/stores/useKeyboardStore'
+import { VirtualKeyboard } from '@/components/keyboard/VirtualKeyboard'
 
 const THEME_OPTIONS: { value: ThemeMode; label: string; icon: string }[] = [
   { value: 'dark', label: 'Dark', icon: 'lucide:moon' },
@@ -23,6 +25,7 @@ export function AppSettingsDialog(): React.JSX.Element {
   const trustedHosts = useViewStore((s) => s.trustedHosts)
   const revokeHost = useViewStore((s) => s.revokeHost)
   const refreshPoolStatus = useViewStore((s) => s.refreshPoolStatus)
+  const kbVisible = useKeyboardStore((s) => s.visible)
 
   const open = activeDialog === 'app-settings'
 
@@ -47,7 +50,22 @@ export function AppSettingsDialog(): React.JSX.Element {
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-black/60 backdrop-blur-xs" />
         <Dialog.Content
-          className="fixed top-1/2 left-1/2 z-50 flex max-h-[88vh] w-[min(92vw,600px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border shadow-2xl outline-none"
+          onPointerDownOutside={(e) => {
+            if (e.target instanceof Element && e.target.closest('[data-testid="virtual-keyboard"]')) {
+              e.preventDefault()
+            }
+          }}
+          onInteractOutside={(e) => {
+            if (e.target instanceof Element && e.target.closest('[data-testid="virtual-keyboard"]')) {
+              e.preventDefault()
+            }
+          }}
+          className={cn(
+            'fixed left-1/2 z-50 flex w-[min(92vw,600px)] -translate-x-1/2 flex-col overflow-hidden rounded-2xl border shadow-2xl outline-none',
+            kbVisible
+              ? 'top-3 max-h-[calc(100vh-300px)]'
+              : 'top-1/2 max-h-[88vh] -translate-y-1/2'
+          )}
           style={{
             backgroundColor: 'var(--bg-surface)',
             borderColor: 'var(--border-subtle)',
@@ -291,6 +309,7 @@ export function AppSettingsDialog(): React.JSX.Element {
             </section>
           </div>
         </Dialog.Content>
+        <VirtualKeyboard floating />
       </Dialog.Portal>
     </Dialog.Root>
   )

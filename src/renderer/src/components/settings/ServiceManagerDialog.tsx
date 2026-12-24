@@ -15,6 +15,8 @@ import { cn } from '@/lib/cn'
 import { ICON_PRESETS } from '@/lib/servicesFilter'
 import { useAppStore } from '@/stores/useAppStore'
 import { useServicesStore } from '@/stores/useServicesStore'
+import { useKeyboardStore } from '@/stores/useKeyboardStore'
+import { VirtualKeyboard } from '@/components/keyboard/VirtualKeyboard'
 
 type EditorTab = 'visual' | 'yaml'
 
@@ -74,6 +76,7 @@ function moveItem<T>(items: T[], fromIndex: number, direction: -1 | 1): T[] {
 export function ServiceManagerDialog(): React.JSX.Element {
   const activeDialog = useAppStore((s) => s.activeDialog)
   const closeDialog = useAppStore((s) => s.closeDialog)
+  const kbVisible = useKeyboardStore((s) => s.visible)
 
   const config = useServicesStore((s) => s.config)
   const rawYaml = useServicesStore((s) => s.rawYaml)
@@ -328,7 +331,22 @@ export function ServiceManagerDialog(): React.JSX.Element {
         <Dialog.Overlay className="fixed inset-0 z-40 bg-black/60 backdrop-blur-xs" />
         <Dialog.Content
           data-testid="service-manager-dialog"
-          className="fixed top-1/2 left-1/2 z-50 flex h-[min(88vh,760px)] w-[min(95vw,980px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border shadow-2xl outline-none"
+          onPointerDownOutside={(e) => {
+            if (e.target instanceof Element && e.target.closest('[data-testid="virtual-keyboard"]')) {
+              e.preventDefault()
+            }
+          }}
+          onInteractOutside={(e) => {
+            if (e.target instanceof Element && e.target.closest('[data-testid="virtual-keyboard"]')) {
+              e.preventDefault()
+            }
+          }}
+          className={cn(
+            'fixed left-1/2 z-50 flex w-[min(95vw,980px)] -translate-x-1/2 flex-col overflow-hidden rounded-2xl border shadow-2xl outline-none',
+            kbVisible
+              ? 'top-3 h-[calc(100vh-300px)]'
+              : 'top-1/2 h-[min(88vh,760px)] -translate-y-1/2'
+          )}
           style={{
             backgroundColor: 'var(--bg-surface)',
             borderColor: 'var(--border-subtle)',
@@ -994,6 +1012,7 @@ export function ServiceManagerDialog(): React.JSX.Element {
             </div>
           )}
         </Dialog.Content>
+        <VirtualKeyboard floating />
       </Dialog.Portal>
     </Dialog.Root>
   )

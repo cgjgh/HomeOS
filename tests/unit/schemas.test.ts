@@ -16,7 +16,10 @@ describe('shared schemas', () => {
       backupOnSave: true,
       theme: 'dark',
       sidebarCollapsed: false,
-      maxWarmViews: 4
+      maxWarmViews: 4,
+      keyboardShowOnFocus: true,
+      keyboardAutoNumeric: true,
+      keyboardScale: 'normal'
     })
   })
 
@@ -34,8 +37,9 @@ describe('shared schemas', () => {
     expect('extraUnexpectedKey' in parsed).toBe(false)
   })
 
-  it('rejects invalid theme values and wrong field types', () => {
+  it('rejects invalid theme values, keyboard scale, and wrong field types', () => {
     expect(AppSettingsSchema.safeParse({ theme: 'purple' }).success).toBe(false)
+    expect(AppSettingsSchema.safeParse({ keyboardScale: 'huge' }).success).toBe(false)
     expect(AppSettingsSchema.safeParse({ showCursor: 'yes' }).success).toBe(false)
     expect(UpdateAppSettingsInputSchema.safeParse({ kioskMode: 1 }).success).toBe(false)
   })

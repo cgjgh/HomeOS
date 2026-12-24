@@ -1,17 +1,23 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { Icon } from '@iconify/react'
+import { classifyInputType, findEditableTarget } from '@shared/inputEngine'
 import { cn } from '@/lib/cn'
 import { resolveTheme, useAppStore } from '@/stores/useAppStore'
 import { useServicesStore } from '@/stores/useServicesStore'
 import { useViewStore } from '@/stores/useViewStore'
+import { setLastShellTarget, useKeyboardStore } from '@/stores/useKeyboardStore'
 import { TopBar } from './TopBar'
 import { Sidebar } from './Sidebar'
 import { DashboardView } from '@/components/dashboard/DashboardView'
 import { ServiceStage } from '@/components/dashboard/ServiceStage'
 import { AppSettingsDialog } from '@/components/settings/AppSettingsDialog'
 import { ServiceManagerDialog } from '@/components/settings/ServiceManagerDialog'
+import { KeyboardSettingsDialog } from '@/components/settings/KeyboardSettingsDialog'
+import { VirtualKeyboard } from '@/components/keyboard/VirtualKeyboard'
 
 export function ShellLayout(): React.JSX.Element {
+  const lastShellInputRef = useRef<HTMLElement | null>(null)
+
   const settings = useAppStore((s) => s.settings)
   const activeDialog = useAppStore((s) => s.activeDialog)
   const appError = useAppStore((s) => s.error)
@@ -35,6 +41,35 @@ export function ShellLayout(): React.JSX.Element {
   useEffect(() => {
     void setOverlayHidden(shouldHideNativeView)
   }, [shouldHideNativeView, setOverlayHidden])
+
+  // Track shell input focus to auto-open virtual keyboard when enabled
+  useEffect(() => {
+    const handleFocusIn = (event: FocusEvent): void => {
+      const target = findEditableTarget(event.target)
+      if (!target) return
+      lastShellInputRef.current = target
+      setLastShellTarget(target)
+      const currentSettings = useAppStore.getState().settings
+      if (currentSettings.keyboardShowOnFocus) {
+        useKeyboardStore
+          .getState()
+          .openForShell(classifyInputType(target), currentSettings.keyboardAutoNumeric)
+      }
+    }
+
+    document.addEventListener('focusin', handleFocusIn, true)
+    return () => {
+      document.removeEventListener('focusin', handleFocusIn, true)
+    }
+  }, [])
+
+  // Hide embedded-view keyboard if user leaves the service view
+  useEffect(() => {
+    const kb = useKeyboardStore.getState()
+    if (kb.visible && kb.targetMode === 'view' && kb.targetServiceId !== activeServiceId) {
+      kb.hide()
+    }
+  }, [activeServiceId])
 
   const effectiveTheme = resolveTheme(settings.theme)
   const bannerError = appError ?? servicesError ?? viewError
@@ -86,8 +121,13 @@ export function ShellLayout(): React.JSX.Element {
         </main>
       </div>
 
+      {activeDialog === null && (
+        <VirtualKeyboard getShellTarget={() => lastShellInputRef.current} />
+      )}
+
       <AppSettingsDialog />
       <ServiceManagerDialog />
+      <KeyboardSettingsDialog />
     </div>
   )
 }

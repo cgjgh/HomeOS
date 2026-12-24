@@ -38,7 +38,7 @@ Greenfield rebuild targeting **Raspberry Pi 4/5 (Linux ARM64)** and **Windows (x
 - Navigation toolbar (back, forward, reload, home, loading indicator, offline/error retry view).
 - Extensive unit tests + Playwright E2E tests against local Node HTTP and self-signed HTTPS test servers.
 
-### Phase 4 — Touch Virtual Keyboard & Sandboxed Embedded-Page Input Bridge
+### Phase 4 — Touch Virtual Keyboard & Sandboxed Embedded-Page Input Bridge *(Done)*
 - Sandboxed `WebContentsView` preload (`src/preload/view-input.ts`) forwarding focus/blur/inputType via main process to shell and injecting keystrokes/selection/Enter/Backspace cleanly into inputs, textareas, and contenteditable elements.
 - Touch-first Virtual Keyboard overlay (QWERTY, Shift/Caps, Symbols, Numpad) + Keyboard Settings dialog (show on focus, auto numeric layout, live test inputs).
 - Dynamic `WebContentsView` bounds adjustment when keyboard opens.

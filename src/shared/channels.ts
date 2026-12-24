@@ -27,7 +27,10 @@ export const IPC_CHANNELS = {
   VIEWS_STATE_CHANGED: 'views:state-changed',
   TLS_LIST_TRUSTED: 'tls:list-trusted',
   TLS_TRUST_HOST: 'tls:trust-host',
-  TLS_REVOKE_HOST: 'tls:revoke-host'
+  TLS_REVOKE_HOST: 'tls:revoke-host',
+  KEYBOARD_SEND_KEY_TO_VIEW: 'keyboard:send-key-to-view',
+  KEYBOARD_VIEW_FOCUS: 'keyboard:view-focus',
+  KEYBOARD_VIEW_BLUR: 'keyboard:view-blur'
 } as const
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS]

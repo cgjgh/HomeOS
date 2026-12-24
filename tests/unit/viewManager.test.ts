@@ -16,6 +16,7 @@ interface FakeView extends ViewHandle {
   loadURLSpy: ReturnType<typeof vi.fn>
   reloadSpy: ReturnType<typeof vi.fn>
   reloadIgnoringCacheSpy: ReturnType<typeof vi.fn>
+  sendSpy: ReturnType<typeof vi.fn>
 }
 
 function createFakeViewFactory() {
@@ -32,6 +33,7 @@ function createFakeViewFactory() {
     })
     const reloadSpy = vi.fn()
     const reloadIgnoringCacheSpy = vi.fn()
+    const sendSpy = vi.fn()
 
     const fake: FakeView = {
       id,
@@ -43,6 +45,7 @@ function createFakeViewFactory() {
       loadURLSpy,
       reloadSpy,
       reloadIgnoringCacheSpy,
+      sendSpy,
       setBounds: (b) => {
         fake.bounds = b
       },
@@ -59,6 +62,7 @@ function createFakeViewFactory() {
       },
       reload: reloadSpy,
       reloadIgnoringCache: reloadIgnoringCacheSpy,
+      send: sendSpy,
       destroy: () => {
         fake.destroyed = true
       },
@@ -291,5 +295,24 @@ describe('ViewManager', () => {
 
     manager.navigate('a', 'force-reload')
     expect(view.reloadIgnoringCacheSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('tracks active service ownership and sends virtual keyboard keys to managed view', () => {
+    const { factory, created } = createFakeViewFactory()
+    const manager = new ViewManager({
+      maxWarmViews: 4,
+      tlsTrustStore: tlsStore,
+      createView: factory
+    })
+
+    manager.showView({ serviceId: 'svc-a', url: 'http://127.0.0.1:1', bounds: BOUNDS })
+    const viewA = created.get('svc-a')!
+    expect(manager.getServiceIdForWebContents(viewA.id)).toBe('svc-a')
+    expect(manager.isActiveService('svc-a')).toBe(true)
+    expect(manager.isActiveService('svc-b')).toBe(false)
+
+    expect(manager.sendKeyboardKey('svc-a', 'x')).toBe(true)
+    expect(viewA.sendSpy).toHaveBeenCalledWith('view-input:key', 'x')
+    expect(manager.sendKeyboardKey('missing', 'x')).toBe(false)
   })
 })

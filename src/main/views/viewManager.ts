@@ -1,4 +1,6 @@
+import { join } from 'node:path'
 import { WebContentsView, type BrowserWindow, type Certificate } from 'electron'
+import { VIEW_INPUT_CHANNELS } from '@shared/viewInputChannels'
 import { isAllowedServiceUrl } from '@shared/servicesSchemas'
 import {
   normalizeHostKey,
@@ -22,6 +24,7 @@ export interface ViewHandle {
   goForward(): void
   reload(): void
   reloadIgnoringCache(): void
+  send(channel: string, payload: unknown): void
   destroy(): void
   attach(): void
   detach(): void
@@ -75,6 +78,21 @@ export class ViewManager {
 
   public ownsWebContents(webContentsId: number): boolean {
     return this.webContentsToService.has(webContentsId)
+  }
+
+  public getServiceIdForWebContents(webContentsId: number): string | null {
+    return this.webContentsToService.get(webContentsId) ?? null
+  }
+
+  public isActiveService(serviceId: string): boolean {
+    return this.activeServiceId === serviceId
+  }
+
+  public sendKeyboardKey(serviceId: string, key: string): boolean {
+    const entry = this.views.get(serviceId)
+    if (!entry) return false
+    entry.handle.send(VIEW_INPUT_CHANNELS.KEY, key)
+    return true
   }
 
   public setMaxWarmViews(maxWarmViews: number): ViewPoolStatus {
@@ -378,6 +396,7 @@ export function createElectronViewFactory(getMainWindow: () => BrowserWindow | n
   return (serviceId: string): ViewHandle => {
     const view = new WebContentsView({
       webPreferences: {
+        preload: join(__dirname, '../preload/view-input.js'),
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,
@@ -424,6 +443,11 @@ export function createElectronViewFactory(getMainWindow: () => BrowserWindow | n
       },
       reloadIgnoringCache: () => {
         if (!wc.isDestroyed()) wc.reloadIgnoringCache()
+      },
+      send: (channel, payload) => {
+        if (!wc.isDestroyed()) {
+          wc.send(channel, payload)
+        }
       },
       destroy: () => {
         if (!wc.isDestroyed()) {

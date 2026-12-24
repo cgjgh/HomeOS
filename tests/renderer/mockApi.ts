@@ -228,6 +228,9 @@ export function createMockHomeOsApi(
       trustedHosts = trustedHosts.filter((h) => h.host !== key)
       return { ok: true as const, data: structuredClone(trustedHosts) }
     }),
+    sendKeyToView: vi.fn(async () => ({ ok: true as const, data: true })),
+    onViewInputFocus: vi.fn(() => () => undefined),
+    onViewInputBlur: vi.fn(() => () => undefined),
     reload: vi.fn(async () => ({ ok: true as const, data: undefined })),
     forceReload: vi.fn(async () => ({ ok: true as const, data: undefined })),
     relaunch: vi.fn(async () => ({ ok: true as const, data: undefined })),

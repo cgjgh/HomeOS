@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { useAppStore } from '@/stores/useAppStore'
 import { useServicesStore } from '@/stores/useServicesStore'
 import { useViewStore } from '@/stores/useViewStore'
+import { useKeyboardStore } from '@/stores/useKeyboardStore'
 import { ShellLayout } from '@/components/layout/ShellLayout'
 
 export function App(): React.JSX.Element {
@@ -24,10 +25,26 @@ export function App(): React.JSX.Element {
     const unsubViewState = window.homeos?.onViewStateChanged((state) => {
       applyViewStateEvent(state)
     })
+    const unsubViewFocus = window.homeos?.onViewInputFocus((evt) => {
+      const settings = useAppStore.getState().settings
+      if (settings.keyboardShowOnFocus) {
+        useKeyboardStore
+          .getState()
+          .openForView(evt.serviceId, evt.inputType, settings.keyboardAutoNumeric)
+      }
+    })
+    const unsubViewBlur = window.homeos?.onViewInputBlur((evt) => {
+      const kb = useKeyboardStore.getState()
+      if (kb.targetMode === 'view' && kb.targetServiceId === evt.serviceId) {
+        kb.hide()
+      }
+    })
 
     return () => {
       unsubFullscreen?.()
       unsubViewState?.()
+      unsubViewFocus?.()
+      unsubViewBlur?.()
     }
   }, [initialize, loadServices, loadTrustedHosts, refreshPoolStatus, setFullscreen, applyViewStateEvent])
 

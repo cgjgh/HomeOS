@@ -132,6 +132,21 @@ export function Sidebar(): React.JSX.Element {
 
         <button
           type="button"
+          onClick={() => openDialog('keyboard-settings')}
+          aria-label="Keyboard Settings"
+          title="Keyboard Settings"
+          className={cn(
+            'touch-target flex cursor-pointer items-center gap-3 rounded-xl px-3 text-sm font-medium transition-colors hover:bg-[var(--bg-hover)]',
+            collapsed && 'justify-center px-0',
+            activeDialog === 'keyboard-settings' && 'bg-[var(--bg-hover)]'
+          )}
+        >
+          <Icon icon="lucide:keyboard" className="h-5 w-5 shrink-0" />
+          {!collapsed && <span className="truncate">Keyboard</span>}
+        </button>
+
+        <button
+          type="button"
           onClick={() => openDialog('app-settings')}
           aria-label="App Settings"
           title="App Settings"

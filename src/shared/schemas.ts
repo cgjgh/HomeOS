@@ -3,6 +3,9 @@ import { z } from 'zod'
 export const ThemeModeSchema = z.enum(['dark', 'light', 'system'])
 export type ThemeMode = z.infer<typeof ThemeModeSchema>
 
+export const KeyboardScaleSchema = z.enum(['compact', 'normal', 'large'])
+export type KeyboardScale = z.infer<typeof KeyboardScaleSchema>
+
 export const AppSettingsSchema = z.object({
   showCursor: z.boolean().default(true),
   kioskMode: z.boolean().default(false),
@@ -11,7 +14,10 @@ export const AppSettingsSchema = z.object({
   backupOnSave: z.boolean().default(true),
   theme: ThemeModeSchema.default('dark'),
   sidebarCollapsed: z.boolean().default(false),
-  maxWarmViews: z.number().int().min(1).max(12).default(4)
+  maxWarmViews: z.number().int().min(1).max(12).default(4),
+  keyboardShowOnFocus: z.boolean().default(true),
+  keyboardAutoNumeric: z.boolean().default(true),
+  keyboardScale: KeyboardScaleSchema.default('normal')
 })
 
 export type AppSettings = z.infer<typeof AppSettingsSchema>
