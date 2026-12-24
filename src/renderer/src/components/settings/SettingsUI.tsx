@@ -1025,13 +1025,19 @@ function ConfirmDialog({
           data-testid="confirm-dialog"
           {...keepOpenForVirtualKeyboard}
           className={cn(
-            'app-no-drag fixed left-1/2 z-[60] flex w-[min(92vw,420px)] -translate-x-1/2 flex-col gap-4 rounded-2xl border p-5 shadow-2xl outline-none',
-            kbVisible && needsPassword ? 'top-3' : 'top-1/2 -translate-y-1/2'
+            'app-no-drag fixed left-1/2 z-[60] flex w-[min(92vw,420px)] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-y-auto rounded-2xl border p-5 shadow-2xl outline-none',
+            !(kbVisible && needsPassword) && 'top-1/2 max-h-[calc(100vh-24px)]'
           )}
           style={{
             backgroundColor: 'var(--bg-surface)',
             borderColor: 'var(--border-subtle)',
-            color: 'var(--text-primary)'
+            color: 'var(--text-primary)',
+            ...(kbVisible && needsPassword
+              ? {
+                  top: 'calc((100vh - var(--vk-height, 280px)) / 2)',
+                  maxHeight: 'calc(100vh - var(--vk-height, 280px) - 24px)'
+                }
+              : {})
           }}
         >
           <div className="flex items-start gap-3">

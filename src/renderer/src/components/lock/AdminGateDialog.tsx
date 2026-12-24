@@ -21,6 +21,7 @@ const DIALOG_LABELS: Record<Exclude<DialogId, null>, string> = {
 
 export function AdminGateDialog(): React.JSX.Element {
   const pendingDialog = useAppStore((s) => s.pendingProtectedDialog)
+  const pendingAction = useAppStore((s) => s.pendingProtectedAction)
   const resolveProtectedDialog = useAppStore((s) => s.resolveProtectedDialog)
   const cancelProtectedDialog = useAppStore((s) => s.cancelProtectedDialog)
 
@@ -38,7 +39,13 @@ export function AdminGateDialog(): React.JSX.Element {
   const [submitting, setSubmitting] = useState(false)
   const [nowMs, setNowMs] = useState(() => Date.now())
 
-  const open = pendingDialog !== null
+  const open = pendingDialog !== null || pendingAction !== null
+  const isKeyboardDocked = kbVisible && !usePinPad
+  const promptDescription = pendingDialog
+    ? `Enter PIN or password to open ${DIALOG_LABELS[pendingDialog]}.`
+    : pendingAction
+      ? `Enter PIN or password to ${pendingAction.description}.`
+      : 'Enter PIN or password to continue.'
 
   useEffect(() => {
     if (!open) return
@@ -101,13 +108,19 @@ export function AdminGateDialog(): React.JSX.Element {
             }
           }}
           className={cn(
-            'app-no-drag fixed left-1/2 z-50 flex w-[min(92vw,420px)] -translate-x-1/2 flex-col gap-4 rounded-2xl border p-6 shadow-2xl outline-none',
-            kbVisible && !usePinPad ? 'top-6' : 'top-1/2 -translate-y-1/2'
+            'app-no-drag fixed left-1/2 z-50 flex w-[min(92vw,420px)] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-y-auto rounded-2xl border p-6 shadow-2xl outline-none',
+            !isKeyboardDocked && 'top-1/2 max-h-[calc(100vh-24px)]'
           )}
           style={{
             backgroundColor: 'var(--bg-surface)',
             borderColor: 'var(--border-subtle)',
-            color: 'var(--text-primary)'
+            color: 'var(--text-primary)',
+            ...(isKeyboardDocked
+              ? {
+                  top: 'calc((100vh - var(--vk-height, 280px)) / 2)',
+                  maxHeight: 'calc(100vh - var(--vk-height, 280px) - 24px)'
+                }
+              : {})
           }}
         >
           <div className="flex items-start justify-between gap-3">
@@ -121,8 +134,7 @@ export function AdminGateDialog(): React.JSX.Element {
               <div>
                 <Dialog.Title className="text-base font-semibold">Admin Verification</Dialog.Title>
                 <Dialog.Description className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                  Enter PIN or password to open{' '}
-                  {pendingDialog ? DIALOG_LABELS[pendingDialog] : 'settings'}.
+                  {promptDescription}
                 </Dialog.Description>
               </div>
             </div>

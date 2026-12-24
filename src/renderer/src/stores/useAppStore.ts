@@ -23,6 +23,11 @@ export type DialogId =
 
 export type OpenDialogId = Exclude<DialogId, null>
 
+export interface PendingProtectedAction {
+  description: string
+  run: () => void | Promise<void>
+}
+
 export const DIALOG_TITLES: Record<OpenDialogId, string> = {
   'app-settings': 'Settings',
   'service-manager': 'Manage Services',
@@ -52,6 +57,7 @@ export interface AppState {
   /** Dialog to return to when the active (child) dialog is dismissed. */
   dialogParent: OpenDialogId | null
   pendingProtectedDialog: Exclude<DialogId, null> | null
+  pendingProtectedAction: PendingProtectedAction | null
 
   initialize: () => Promise<void>
   updateSettings: (patch: UpdateAppSettingsInput) => Promise<boolean>
@@ -63,6 +69,7 @@ export interface AppState {
   /** Open a dialog on top of the current one; dismissing it returns to the current dialog. */
   openSubDialog: (dialog: OpenDialogId) => void
   requestProtectedDialog: (dialog: Exclude<DialogId, null>) => void
+  requestProtectedAction: (description: string, run: () => void | Promise<void>) => void
   resolveProtectedDialog: () => void
   cancelProtectedDialog: () => void
   /** Dismiss the active dialog, returning to its parent dialog if it has one. */
@@ -87,6 +94,22 @@ export function resolveTheme(theme: ThemeMode): 'dark' | 'light' {
   return 'dark'
 }
 
+function isAdminGateRequired(): boolean {
+  const lock = useLockStore.getState()
+  if (!lock.protectAdminActions || !lock.hasPassword) return false
+  if (lock.adminUnlockedUntil !== null && lock.adminUnlockedUntil > Date.now()) {
+    return false
+  }
+  return true
+}
+
+function maybeRevokeSingleUseAdminSession(): void {
+  const lock = useLockStore.getState()
+  if (lock.protectAdminActions && lock.hasPassword && lock.adminUnlockedUntil === null) {
+    void lock.lockAdmin()
+  }
+}
+
 export const useAppStore = create<AppState>((set, get) => ({
   appInfo: null,
   settings: { ...DEFAULT_APP_SETTINGS },
@@ -104,6 +127,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   activeDialog: null,
   dialogParent: null,
   pendingProtectedDialog: null,
+  pendingProtectedAction: null,
 
   initialize: async () => {
     set({ loading: true, error: null })
@@ -207,33 +231,82 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   setSearchQuery: (query) => set({ searchQuery: query }),
   openDialog: (dialog) =>
-    set({ activeDialog: dialog, dialogParent: null, pendingProtectedDialog: null }),
+    set({
+      activeDialog: dialog,
+      dialogParent: null,
+      pendingProtectedDialog: null,
+      pendingProtectedAction: null
+    }),
   openSubDialog: (dialog) =>
     set((state) => ({
       activeDialog: dialog,
       dialogParent: state.activeDialog && state.activeDialog !== dialog ? state.activeDialog : null,
-      pendingProtectedDialog: null
+      pendingProtectedDialog: null,
+      pendingProtectedAction: null
     })),
   requestProtectedDialog: (dialog) => {
-    const lock = useLockStore.getState()
-    if (lock.protectAdminActions && lock.hasPassword) {
-      set({ pendingProtectedDialog: dialog })
+    if (isAdminGateRequired()) {
+      set({ pendingProtectedDialog: dialog, pendingProtectedAction: null })
       return
     }
-    set({ activeDialog: dialog, dialogParent: null, pendingProtectedDialog: null })
+    set({
+      activeDialog: dialog,
+      dialogParent: null,
+      pendingProtectedDialog: null,
+      pendingProtectedAction: null
+    })
+  },
+  requestProtectedAction: (description, run) => {
+    if (isAdminGateRequired()) {
+      set({ pendingProtectedAction: { description, run }, pendingProtectedDialog: null })
+      return
+    }
+    void Promise.resolve(run())
   },
   resolveProtectedDialog: () => {
-    const pending = get().pendingProtectedDialog
-    set({ activeDialog: pending, dialogParent: null, pendingProtectedDialog: null })
+    const pendingDialog = get().pendingProtectedDialog
+    const pendingAction = get().pendingProtectedAction
+    if (pendingDialog) {
+      set({
+        activeDialog: pendingDialog,
+        dialogParent: null,
+        pendingProtectedDialog: null,
+        pendingProtectedAction: null
+      })
+      return
+    }
+    if (pendingAction) {
+      set({ pendingProtectedDialog: null, pendingProtectedAction: null })
+      void Promise.resolve(pendingAction.run()).finally(() => {
+        if (useLockStore.getState().adminSessionTimeoutMs === 0 && get().activeDialog === null) {
+          void useLockStore.getState().lockAdmin()
+        }
+      })
+      return
+    }
+    set({ pendingProtectedDialog: null, pendingProtectedAction: null })
   },
-  cancelProtectedDialog: () => set({ pendingProtectedDialog: null }),
-  closeDialog: () =>
-    set((state) =>
-      state.dialogParent
-        ? { activeDialog: state.dialogParent, dialogParent: null }
-        : { activeDialog: null, dialogParent: null }
-    ),
-  closeAllDialogs: () => set({ activeDialog: null, dialogParent: null }),
+  cancelProtectedDialog: () =>
+    set({ pendingProtectedDialog: null, pendingProtectedAction: null }),
+  closeDialog: () => {
+    const parent = get().dialogParent
+    if (parent) {
+      set({ activeDialog: parent, dialogParent: null })
+      return
+    }
+    const hadActive = get().activeDialog !== null
+    set({ activeDialog: null, dialogParent: null })
+    if (hadActive) {
+      maybeRevokeSingleUseAdminSession()
+    }
+  },
+  closeAllDialogs: () => {
+    const hadActive = get().activeDialog !== null
+    set({ activeDialog: null, dialogParent: null })
+    if (hadActive) {
+      maybeRevokeSingleUseAdminSession()
+    }
+  },
 
   toggleFullscreen: async () => {
     try {

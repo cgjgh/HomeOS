@@ -5,6 +5,7 @@ export const LockScreenConfigSchema = z.object({
   timeoutMs: z.number().int().min(1000).max(86_400_000).default(300_000),
   lockOnSuspend: z.boolean().default(true),
   protectAdminActions: z.boolean().default(false),
+  adminSessionTimeoutMs: z.number().int().min(0).max(3_600_000).default(300_000),
   pinPadMode: z.boolean().default(false),
   passwordHash: z.string().nullable().default(null)
 })
@@ -20,6 +21,8 @@ export interface LockScreenPublicState {
   timeoutMs: number
   lockOnSuspend: boolean
   protectAdminActions: boolean
+  adminSessionTimeoutMs: number
+  adminUnlockedUntil: number | null
   pinPadMode: boolean
   failedAttempts: number
   lockoutUntil: number | null
@@ -30,6 +33,7 @@ export const UpdateLockSettingsInputSchema = z.object({
   timeoutMs: z.number().int().min(1000).max(86_400_000).optional(),
   lockOnSuspend: z.boolean().optional(),
   protectAdminActions: z.boolean().optional(),
+  adminSessionTimeoutMs: z.number().int().min(0).max(3_600_000).optional(),
   pinPadMode: z.boolean().optional(),
   currentPassword: z.string().optional(),
   newPassword: z

@@ -213,4 +213,111 @@ describe('LockScreenController', () => {
     expect(cleared.protectAdminActions).toBe(false)
     controller.dispose()
   })
+
+  it('grants timed sliding admin session, expires cleanly, and revokes on lock/suspend/idle/password change', () => {
+    const onStateChanged = vi.fn()
+    const controller = createLockScreenController(tempDir, {
+      now: () => fakeNow,
+      useSystemIdleTime: false,
+      onStateChanged
+    })
+    controller.load()
+    controller.updateSettings({
+      isEnabled: true,
+      timeoutMs: 120_000,
+      lockOnSuspend: true,
+      newPassword: 'admin-pass',
+      protectAdminActions: true,
+      adminSessionTimeoutMs: 60_000
+    })
+
+    // Initial setup keeps single-use session active so user can finish configuring
+    expect(controller.isAdminAuthorized()).toBe(true)
+    expect(controller.getPublicState().adminUnlockedUntil).toBeNull()
+
+    // Closing Settings calls lockAdmin(), immediately arming protection
+    controller.lockAdmin()
+    expect(controller.isAdminAuthorized()).toBe(false)
+    expect(() => controller.assertAdminAuthorized()).toThrow(/admin verification/i)
+
+    // Verifying password grants timed elevation window
+    const verified = controller.verifyPassword('admin-pass')
+    expect(verified.unlocked).toBe(true)
+    expect(verified.state.adminUnlockedUntil).toBe(fakeNow + 60_000)
+    expect(controller.isAdminAuthorized()).toBe(true)
+
+    // Calling assertAdminAuthorized extends the sliding deadline
+    fakeNow += 40_000
+    controller.assertAdminAuthorized()
+    expect(controller.getPublicState().adminUnlockedUntil).toBe(fakeNow + 60_000)
+
+    // Advancing past deadline expires admin session
+    fakeNow += 60_001
+    expect(controller.isAdminAuthorized()).toBe(false)
+    expect(controller.getPublicState().adminUnlockedUntil).toBeNull()
+
+    // Re-verify, then lockNow() revokes admin session immediately
+    controller.verifyPassword('admin-pass')
+    expect(controller.isAdminAuthorized()).toBe(true)
+    controller.lockNow()
+    expect(controller.isLockedNow()).toBe(true)
+    expect(controller.isAdminAuthorized()).toBe(false)
+    expect(() => controller.assertNotLocked()).toThrow(/locked/i)
+
+    // Unlocking the lock screen does NOT grant admin elevation
+    controller.unlock('admin-pass')
+    expect(controller.isLockedNow()).toBe(false)
+    expect(controller.isAdminAuthorized()).toBe(false)
+
+    // Re-verify, then suspend revokes admin session
+    controller.verifyPassword('admin-pass')
+    controller.handleSystemSuspend()
+    expect(controller.isLockedNow()).toBe(true)
+    expect(controller.isAdminAuthorized()).toBe(false)
+
+    // Re-unlock & re-verify, then idle lock revokes admin session
+    controller.unlock('admin-pass')
+    controller.verifyPassword('admin-pass')
+    fakeNow += 125_000
+    expect(controller.checkIdle()).toBe(true)
+    expect(controller.isAdminAuthorized()).toBe(false)
+
+    // Re-unlock & re-verify, then password change revokes admin session
+    controller.unlock('admin-pass')
+    controller.verifyPassword('admin-pass')
+    controller.updateSettings({ currentPassword: 'admin-pass', newPassword: 'new-admin-pass' })
+    expect(controller.isAdminAuthorized()).toBe(false)
+    expect(controller.getPublicState().adminUnlockedUntil).toBeNull()
+
+    controller.dispose()
+  })
+
+  it('supports single-use admin elevation when adminSessionTimeoutMs is 0', () => {
+    const controller = createLockScreenController(tempDir, { now: () => fakeNow })
+    controller.load()
+    controller.updateSettings({
+      newPassword: 'pin-0',
+      protectAdminActions: true,
+      adminSessionTimeoutMs: 0
+    })
+
+    // Initial enable allows remaining edits until lockAdmin()
+    expect(controller.isAdminAuthorized()).toBe(true)
+    controller.lockAdmin()
+    expect(controller.isAdminAuthorized()).toBe(false)
+
+    // verifyPassword grants single-use session with adminUnlockedUntil = null
+    const verified = controller.verifyPassword('pin-0')
+    expect(verified.unlocked).toBe(true)
+    expect(verified.state.adminUnlockedUntil).toBeNull()
+    expect(controller.isAdminAuthorized()).toBe(true)
+
+    // Revoking immediately re-arms protection
+    controller.lockAdmin()
+    expect(controller.isAdminAuthorized()).toBe(false)
+
+    // Non-currentPassword updateSettings requires authorization when armed
+    expect(() => controller.updateSettings({ pinPadMode: true })).toThrow(/admin verification/i)
+    controller.dispose()
+  })
 })

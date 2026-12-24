@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { Icon } from '@iconify/react'
 import { cn } from '@/lib/cn'
 import { useClock } from '@/hooks/useClock'
@@ -20,6 +21,7 @@ export function TopBar(): React.JSX.Element {
   const isMaximized = useAppStore((s) => s.isMaximized)
   const activeDialog = useAppStore((s) => s.activeDialog)
   const pendingProtectedDialog = useAppStore((s) => s.pendingProtectedDialog)
+  const pendingProtectedAction = useAppStore((s) => s.pendingProtectedAction)
   const requiresRestart = useAppStore((s) => s.requiresRestart)
   const toggleSidebar = useAppStore((s) => s.toggleSidebar)
   const toggleTheme = useAppStore((s) => s.toggleTheme)
@@ -29,6 +31,7 @@ export function TopBar(): React.JSX.Element {
   const setSearchQuery = useAppStore((s) => s.setSearchQuery)
   const openDialog = useAppStore((s) => s.openDialog)
   const requestProtectedDialog = useAppStore((s) => s.requestProtectedDialog)
+  const requestProtectedAction = useAppStore((s) => s.requestProtectedAction)
 
   const config = useServicesStore((s) => s.config)
   const activeServiceId = useServicesStore((s) => s.activeServiceId)
@@ -36,20 +39,41 @@ export function TopBar(): React.JSX.Element {
   const keyboardVisible = useKeyboardStore((s) => s.visible)
   const toggleKeyboard = useKeyboardStore((s) => s.toggleManual)
   const hasLockPassword = useLockStore((s) => s.hasPassword)
+  const protectAdminActions = useLockStore((s) => s.protectAdminActions)
+  const adminUnlockedUntil = useLockStore((s) => s.adminUnlockedUntil)
   const isLocked = useLockStore((s) => s.isLocked)
   const lockNow = useLockStore((s) => s.lockNow)
+  const lockAdmin = useLockStore((s) => s.lockAdmin)
   const stats = useSystemStore((s) => s.stats)
   const weatherEnabled = useWeatherStore((s) => s.enabled)
   const weatherShowInTopBar = useWeatherStore((s) => s.showInTopBar)
   const weatherUnitSystem = useWeatherStore((s) => s.unitSystem)
   const weatherSnapshot = useWeatherStore((s) => s.lastSnapshot)
 
+  const [nowMs, setNowMs] = useState(() => Date.now())
+
+  useEffect(() => {
+    if (adminUnlockedUntil === null) return
+    setNowMs(Date.now())
+    const timer = window.setInterval(() => setNowMs(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [adminUnlockedUntil])
+
   const activeService = activeServiceId ? findServiceById(config, activeServiceId)?.service : null
   const effectiveTheme = resolveTheme(settings.theme)
   const showWindowControls = !appInfo?.isKiosk && !isFullscreen
-  const isModalOpen = activeDialog !== null || pendingProtectedDialog !== null || isLocked
+  const isModalOpen =
+    activeDialog !== null ||
+    pendingProtectedDialog !== null ||
+    pendingProtectedAction !== null ||
+    isLocked
   const canDragWindow = !isModalOpen && !isFullscreen && !appInfo?.isKiosk
   const isOnline = Boolean(stats?.network?.ip4)
+  const isAdminSessionActive =
+    protectAdminActions &&
+    hasLockPassword &&
+    adminUnlockedUntil !== null &&
+    adminUnlockedUntil > nowMs
 
   const handleReload = (): void => {
     void window.homeos?.reload()
@@ -257,6 +281,25 @@ export function TopBar(): React.JSX.Element {
           />
         </button>
 
+        {isAdminSessionActive && (
+          <button
+            type="button"
+            data-testid="topbar-lock-admin-btn"
+            onClick={() => void lockAdmin()}
+            aria-label="Lock admin mode"
+            title="Admin unlocked — click to lock admin actions"
+            className="flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors hover:bg-[var(--bg-hover)]"
+            style={{
+              backgroundColor: 'var(--accent-soft)',
+              borderColor: 'var(--accent)',
+              color: 'var(--accent)'
+            }}
+          >
+            <Icon icon="lucide:shield-check" className="h-3.5 w-3.5" />
+            <span className="hidden md:inline">Admin</span>
+          </button>
+        )}
+
         {hasLockPassword && (
           <button
             type="button"
@@ -301,7 +344,9 @@ export function TopBar(): React.JSX.Element {
             </button>
             <button
               type="button"
-              onClick={() => void window.homeos?.quit()}
+              onClick={() =>
+                requestProtectedAction('quit HomeOS', () => void window.homeos?.quit())
+              }
               aria-label="Close window"
               className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg hover:bg-red-500/20 hover:text-red-400"
             >

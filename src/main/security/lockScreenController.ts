@@ -13,6 +13,8 @@ import { hashPassword, verifyPassword } from './passwordHash'
 
 const DEFAULT_BACKOFF_SCHEDULE_MS = [5_000, 15_000, 30_000] as const
 const LOCKOUT_THRESHOLD = 3
+const SINGLE_USE_SAFETY_CAP_MS = 15 * 60_000
+const MAX_TIMEOUT_MS = 2_147_483_647
 
 export interface LockScreenControllerOptions {
   filePath: string
@@ -38,6 +40,10 @@ export class LockScreenController {
   private isLocked = false
   private failedAttempts = 0
   private lockoutUntil: number | null = null
+  private adminUnlockedUntil: number | null = null
+  private adminSingleUseActive = false
+  private adminSingleUseExpiresAt: number | null = null
+  private adminExpiryTimer: ReturnType<typeof setTimeout> | null = null
   private lastActivityAt: number
   private idleInterval: ReturnType<typeof setInterval> | null = null
 
@@ -67,6 +73,7 @@ export class LockScreenController {
   }
 
   public getPublicState(): LockScreenPublicState {
+    this.pruneExpiredAdminSession()
     return {
       isEnabled: this.config.isEnabled,
       hasPassword: Boolean(this.config.passwordHash),
@@ -74,13 +81,53 @@ export class LockScreenController {
       timeoutMs: this.config.timeoutMs,
       lockOnSuspend: this.config.lockOnSuspend,
       protectAdminActions: this.config.protectAdminActions,
+      adminSessionTimeoutMs: this.config.adminSessionTimeoutMs,
+      adminUnlockedUntil: this.adminUnlockedUntil,
       pinPadMode: this.config.pinPadMode,
       failedAttempts: this.failedAttempts,
       lockoutUntil: this.lockoutUntil
     }
   }
 
+  public isLockedNow(): boolean {
+    return this.isLocked
+  }
+
+  public isAdminProtected(): boolean {
+    return this.config.protectAdminActions && Boolean(this.config.passwordHash)
+  }
+
+  public isAdminAuthorized(): boolean {
+    if (this.isLocked) return false
+    if (!this.isAdminProtected()) return true
+    this.pruneExpiredAdminSession()
+    return this.adminUnlockedUntil !== null || this.adminSingleUseActive
+  }
+
+  public assertNotLocked(): void {
+    if (this.isLocked) {
+      throw new IpcAppError('AUTH_ERROR', 'HomeOS is locked. Unlock the screen first.')
+    }
+  }
+
+  public assertAdminAuthorized(): void {
+    this.assertNotLocked()
+    if (!this.isAdminAuthorized()) {
+      throw new IpcAppError('AUTH_ERROR', 'Admin verification is required for this action.')
+    }
+    if (this.adminUnlockedUntil !== null && this.config.adminSessionTimeoutMs > 0) {
+      this.adminUnlockedUntil = this.now() + this.config.adminSessionTimeoutMs
+      this.scheduleAdminExpiryTimer()
+    }
+  }
+
+  public lockAdmin(): LockScreenPublicState {
+    this.clearAdminSession()
+    return this.emitState()
+  }
+
   public updateSettings(input: UpdateLockSettingsInput): LockScreenPublicState {
+    this.assertNotLocked()
     const hasExistingPassword = Boolean(this.config.passwordHash)
     const wantsPasswordChange = input.newPassword !== undefined
     const wantsClearPassword = input.clearPassword === true
@@ -88,18 +135,24 @@ export class LockScreenController {
     const wantsDisableAdminProtect =
       this.config.protectAdminActions && input.protectAdminActions === false
 
-    if (
+    const requiresCurrentPassword =
       hasExistingPassword &&
       (wantsPasswordChange || wantsClearPassword || wantsDisable || wantsDisableAdminProtect)
-    ) {
+
+    if (requiresCurrentPassword) {
       if (!verifyPassword(input.currentPassword ?? '', this.config.passwordHash)) {
         throw new IpcAppError('AUTH_ERROR', 'Current password is incorrect.')
       }
+    } else if (this.isAdminProtected()) {
+      this.assertAdminAuthorized()
     }
 
+    const wasProtectingAdmin = this.config.protectAdminActions
     let nextPasswordHash = this.config.passwordHash
     let nextIsEnabled = input.isEnabled ?? this.config.isEnabled
     let nextProtectAdminActions = input.protectAdminActions ?? this.config.protectAdminActions
+    const nextAdminSessionTimeoutMs =
+      input.adminSessionTimeoutMs ?? this.config.adminSessionTimeoutMs
 
     if (wantsClearPassword) {
       nextPasswordHash = null
@@ -133,11 +186,24 @@ export class LockScreenController {
       timeoutMs: input.timeoutMs ?? this.config.timeoutMs,
       lockOnSuspend: input.lockOnSuspend ?? this.config.lockOnSuspend,
       protectAdminActions: nextProtectAdminActions,
+      adminSessionTimeoutMs: nextAdminSessionTimeoutMs,
       pinPadMode: input.pinPadMode ?? this.config.pinPadMode,
       passwordHash: nextPasswordHash
     }
 
     this.config = this.store.save(nextConfig, { backup: this.shouldBackup() })
+
+    if (wantsClearPassword || !nextProtectAdminActions || (wantsPasswordChange && wasProtectingAdmin)) {
+      this.clearAdminSession()
+    } else if (!wasProtectingAdmin && nextProtectAdminActions) {
+      this.activateSingleUseAdminSession(this.now())
+    } else if (nextAdminSessionTimeoutMs === 0 && this.adminUnlockedUntil !== null) {
+      this.activateSingleUseAdminSession(this.now())
+    } else if (this.adminUnlockedUntil !== null && input.adminSessionTimeoutMs !== undefined) {
+      this.adminUnlockedUntil = this.now() + nextAdminSessionTimeoutMs
+      this.scheduleAdminExpiryTimer()
+    }
+
     this.lastActivityAt = this.now()
     this.restartIdleMonitor()
     return this.emitState()
@@ -148,6 +214,7 @@ export class LockScreenController {
       throw new IpcAppError('VALIDATION_ERROR', 'Set a lock screen password before locking.')
     }
     this.isLocked = true
+    this.clearAdminSession()
     this.stopIdleMonitor()
     return this.emitState()
   }
@@ -179,6 +246,13 @@ export class LockScreenController {
     if (verifyPassword(password, this.config.passwordHash)) {
       if (options.unlockOnSuccess) {
         this.isLocked = false
+      } else if (this.config.adminSessionTimeoutMs > 0) {
+        this.adminUnlockedUntil = currentTime + this.config.adminSessionTimeoutMs
+        this.adminSingleUseActive = false
+        this.adminSingleUseExpiresAt = null
+        this.scheduleAdminExpiryTimer()
+      } else {
+        this.activateSingleUseAdminSession(currentTime)
       }
       this.failedAttempts = 0
       this.lockoutUntil = null
@@ -221,6 +295,7 @@ export class LockScreenController {
   public handleSystemSuspend(): void {
     if (this.config.isEnabled && this.config.passwordHash && this.config.lockOnSuspend && !this.isLocked) {
       this.isLocked = true
+      this.clearAdminSession()
       this.stopIdleMonitor()
       this.emitState()
     }
@@ -238,6 +313,7 @@ export class LockScreenController {
 
     if (effectiveIdleMs >= this.config.timeoutMs) {
       this.isLocked = true
+      this.clearAdminSession()
       this.stopIdleMonitor()
       this.emitState()
       return true
@@ -265,7 +341,67 @@ export class LockScreenController {
   }
 
   public dispose(): void {
+    this.clearAdminSession()
     this.stopIdleMonitor()
+  }
+
+  private activateSingleUseAdminSession(currentTime: number): void {
+    this.clearAdminExpiryTimer()
+    this.adminUnlockedUntil = null
+    this.adminSingleUseActive = true
+    this.adminSingleUseExpiresAt = currentTime + SINGLE_USE_SAFETY_CAP_MS
+  }
+
+  private pruneExpiredAdminSession(): boolean {
+    const currentTime = this.now()
+    let changed = false
+    if (this.adminUnlockedUntil !== null && currentTime >= this.adminUnlockedUntil) {
+      this.adminUnlockedUntil = null
+      this.clearAdminExpiryTimer()
+      changed = true
+    }
+    if (
+      this.adminSingleUseActive &&
+      this.adminSingleUseExpiresAt !== null &&
+      currentTime >= this.adminSingleUseExpiresAt
+    ) {
+      this.adminSingleUseActive = false
+      this.adminSingleUseExpiresAt = null
+      changed = true
+    }
+    return changed
+  }
+
+  private clearAdminSession(): boolean {
+    const hadSession =
+      this.adminUnlockedUntil !== null ||
+      this.adminSingleUseActive ||
+      this.adminExpiryTimer !== null
+    this.adminUnlockedUntil = null
+    this.adminSingleUseActive = false
+    this.adminSingleUseExpiresAt = null
+    this.clearAdminExpiryTimer()
+    return hadSession
+  }
+
+  private clearAdminExpiryTimer(): void {
+    if (this.adminExpiryTimer) {
+      clearTimeout(this.adminExpiryTimer)
+      this.adminExpiryTimer = null
+    }
+  }
+
+  private scheduleAdminExpiryTimer(): void {
+    this.clearAdminExpiryTimer()
+    if (this.adminUnlockedUntil === null) return
+    const delayMs = Math.min(MAX_TIMEOUT_MS, Math.max(0, this.adminUnlockedUntil - this.now()))
+    this.adminExpiryTimer = setTimeout(() => {
+      this.adminExpiryTimer = null
+      if (this.pruneExpiredAdminSession()) {
+        this.emitState()
+      }
+    }, delayMs)
+    this.adminExpiryTimer.unref?.()
   }
 
   private emitState(): LockScreenPublicState {

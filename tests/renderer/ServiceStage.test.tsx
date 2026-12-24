@@ -1,9 +1,10 @@
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_APP_SETTINGS } from '@shared/schemas'
 import { App } from '@/App'
 import { useAppStore } from '@/stores/useAppStore'
+import { useLockStore } from '@/stores/useLockStore'
 import { useServicesStore } from '@/stores/useServicesStore'
 import { useViewStore } from '@/stores/useViewStore'
 import { createMockHomeOsApi } from './mockApi'
@@ -22,7 +23,20 @@ describe('ServiceStage', () => {
       requiresRestart: false,
       restartReasons: [],
       searchQuery: '',
-      activeDialog: null
+      activeDialog: null,
+      pendingProtectedDialog: null,
+      pendingProtectedAction: null
+    })
+    useLockStore.setState({
+      isEnabled: false,
+      hasPassword: false,
+      isLocked: false,
+      protectAdminActions: false,
+      adminSessionTimeoutMs: 300_000,
+      adminUnlockedUntil: null,
+      pinPadMode: false,
+      failedAttempts: 0,
+      lockoutUntil: null
     })
     useServicesStore.setState({
       config: { groups: [] },
@@ -228,6 +242,73 @@ describe('ServiceStage', () => {
     await user.click(screen.getByRole('button', { name: 'Reload Service' }))
     await waitFor(() => {
       expect(api.navigateView).toHaveBeenCalledWith('plex', 'reload')
+    })
+  })
+
+  it('gates TLS trust and clear session with AdminGateDialog when admin protection is enabled', async () => {
+    const api = createMockHomeOsApi()
+    await api.updateLockSettings({
+      newPassword: '2468',
+      protectAdminActions: true,
+      pinPadMode: true
+    })
+    const user = userEvent.setup()
+    render(<App />)
+
+    await waitFor(() => expect(screen.getAllByTestId('service-card')).toHaveLength(6))
+    await user.click(screen.getByRole('button', { name: 'Open Plex' }))
+    await screen.findByTestId('service-toolbar')
+
+    // Clear session prompts AdminGateDialog first
+    await user.click(screen.getByRole('button', { name: 'Clear service session' }))
+    const gate1 = await screen.findByTestId('admin-gate-dialog')
+    expect(api.clearViewSession).not.toHaveBeenCalled()
+    for (const digit of ['2', '4', '6', '8']) {
+      await user.click(within(gate1).getByRole('button', { name: digit }))
+    }
+    await user.click(within(gate1).getByRole('button', { name: 'Verify' }))
+    await waitFor(() => {
+      expect(api.clearViewSession).toHaveBeenCalledWith('plex')
+    })
+
+    // Lock admin again, then test TLS trust prompt
+    await user.click(await screen.findByTestId('topbar-lock-admin-btn'))
+    act(() => {
+      useViewStore.getState().applyViewStateEvent({
+        serviceId: 'plex',
+        url: 'https://10.0.60.120/',
+        title: '',
+        loading: false,
+        canGoBack: false,
+        canGoForward: false,
+        error: null,
+        certError: {
+          url: 'https://10.0.60.120/',
+          host: '10.0.60.120',
+          error: 'ERR_CERT_AUTHORITY_INVALID',
+          fingerprint: 'sha256/TESTFP123',
+          issuerName: 'CN=PLC',
+          validExpiry: 1999999999
+        },
+        zoomFactor: 1,
+        crashed: false,
+        crashReason: null,
+        unresponsive: false
+      })
+    })
+    await user.click(await screen.findByRole('button', { name: 'Trust This Host & Retry' }))
+    const gate2 = await screen.findByTestId('admin-gate-dialog')
+    expect(api.trustTlsHost).not.toHaveBeenCalled()
+    for (const digit of ['2', '4', '6', '8']) {
+      await user.click(within(gate2).getByRole('button', { name: digit }))
+    }
+    await user.click(within(gate2).getByRole('button', { name: 'Verify' }))
+    await waitFor(() => {
+      expect(api.trustTlsHost).toHaveBeenCalledWith({
+        host: '10.0.60.120',
+        fingerprint: 'sha256/TESTFP123',
+        label: 'Plex'
+      })
     })
   })
 })

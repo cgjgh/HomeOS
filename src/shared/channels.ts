@@ -44,6 +44,7 @@ export const IPC_CHANNELS = {
   LOCK_LOCK_NOW: 'lock:lock-now',
   LOCK_UNLOCK: 'lock:unlock',
   LOCK_VERIFY_PASSWORD: 'lock:verify-password',
+  LOCK_LOCK_ADMIN: 'lock:lock-admin',
   LOCK_REPORT_ACTIVITY: 'lock:report-activity',
   LOCK_STATE_CHANGED: 'lock:state-changed',
   SYSTEM_GET_STATS: 'system:get-stats',

@@ -163,6 +163,8 @@ export function createMockHomeOsApi(
     timeoutMs: 300_000,
     lockOnSuspend: true,
     protectAdminActions: false,
+    adminSessionTimeoutMs: 300_000,
+    adminUnlockedUntil: null,
     pinPadMode: false,
     failedAttempts: 0,
     lockoutUntil: null
@@ -504,12 +506,25 @@ export function createMockHomeOsApi(
           }
         }
       }
+      const nextAdminSessionTimeoutMs =
+        input.adminSessionTimeoutMs ?? lockState.adminSessionTimeoutMs
+      const nextAdminUnlockedUntil = input.clearPassword || input.newPassword || !nextProtectAdmin
+        ? null
+        : !lockState.protectAdminActions && nextProtectAdmin
+          ? null
+          : nextAdminSessionTimeoutMs === 0
+            ? null
+            : lockState.adminUnlockedUntil !== null && input.adminSessionTimeoutMs !== undefined
+              ? Date.now() + nextAdminSessionTimeoutMs
+              : lockState.adminUnlockedUntil
       lockState = {
         ...lockState,
         isEnabled: nextEnabled,
         timeoutMs: input.timeoutMs ?? lockState.timeoutMs,
         lockOnSuspend: input.lockOnSuspend ?? lockState.lockOnSuspend,
         protectAdminActions: nextProtectAdmin,
+        adminSessionTimeoutMs: nextAdminSessionTimeoutMs,
+        adminUnlockedUntil: nextAdminUnlockedUntil,
         pinPadMode: input.pinPadMode ?? lockState.pinPadMode,
         hasPassword: Boolean(mockPassword),
         isLocked: input.clearPassword ? false : lockState.isLocked
@@ -526,7 +541,7 @@ export function createMockHomeOsApi(
           }
         }
       }
-      lockState = { ...lockState, isLocked: true }
+      lockState = { ...lockState, isLocked: true, adminUnlockedUntil: null }
       return { ok: true as const, data: { ...lockState } }
     }),
     unlock: vi.fn(async (password: string) => {
@@ -546,7 +561,16 @@ export function createMockHomeOsApi(
     }),
     verifyLockPassword: vi.fn(async (password: string) => {
       if (password === mockPassword) {
-        lockState = { ...lockState, failedAttempts: 0, lockoutUntil: null }
+        const adminUnlockedUntil =
+          lockState.adminSessionTimeoutMs > 0
+            ? Date.now() + lockState.adminSessionTimeoutMs
+            : null
+        lockState = {
+          ...lockState,
+          failedAttempts: 0,
+          lockoutUntil: null,
+          adminUnlockedUntil
+        }
         return { ok: true as const, data: { unlocked: true, state: { ...lockState } } }
       }
       lockState = { ...lockState, failedAttempts: lockState.failedAttempts + 1 }
@@ -558,6 +582,10 @@ export function createMockHomeOsApi(
           error: 'Incorrect password. Please try again.'
         }
       }
+    }),
+    lockAdmin: vi.fn(async () => {
+      lockState = { ...lockState, adminUnlockedUntil: null }
+      return { ok: true as const, data: { ...lockState } }
     }),
     reportUserActivity: vi.fn(),
     onLockStateChanged: vi.fn(() => () => undefined),

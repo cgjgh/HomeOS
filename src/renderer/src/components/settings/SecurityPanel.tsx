@@ -25,6 +25,14 @@ const LOCK_TIMEOUT_OPTIONS: { label: string; value: number }[] = [
   { label: '1 hour', value: 3_600_000 }
 ]
 
+const ADMIN_SESSION_TIMEOUT_OPTIONS: { label: string; value: number }[] = [
+  { label: 'Ask every time', value: 0 },
+  { label: '1 minute', value: 60_000 },
+  { label: '5 minutes', value: 300_000 },
+  { label: '15 minutes', value: 900_000 },
+  { label: '30 minutes', value: 1_800_000 }
+]
+
 const MIN_PASSWORD_LENGTH = 4
 
 interface PasswordErrors {
@@ -317,7 +325,8 @@ export function SecurityPanel({ ctx }: { ctx: PanelContext }): React.JSX.Element
           id="lock-protect-admin"
           label="Protect Settings & Power"
           description={
-            noPasswordHint ?? 'Require the password before opening settings, services, network or power controls.'
+            noPasswordHint ??
+            'Require the password before opening settings, services, network, power controls, updates, or security actions.'
           }
           checked={lock.protectAdminActions}
           disabled={!lock.hasPassword}
@@ -328,6 +337,30 @@ export function SecurityPanel({ ctx }: { ctx: PanelContext }): React.JSX.Element
             )
           }
         />
+        <SettingRow
+          label="Admin Session"
+          htmlFor="lock-admin-session-timeout"
+          description="How long admin actions stay unlocked after verifying your PIN or password."
+        >
+          <select
+            id="lock-admin-session-timeout"
+            value={lock.adminSessionTimeoutMs}
+            disabled={!lock.hasPassword || !lock.protectAdminActions}
+            onChange={(e) =>
+              void applyLockOption(
+                { adminSessionTimeoutMs: Number(e.target.value) },
+                { turningOff: false, label: '' }
+              )
+            }
+            className="settings-field w-44"
+          >
+            {ADMIN_SESSION_TIMEOUT_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+        </SettingRow>
       </SettingsSection>
 
       <SettingsSection

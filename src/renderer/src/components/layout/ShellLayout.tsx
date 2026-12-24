@@ -46,6 +46,7 @@ export function ShellLayout(): React.JSX.Element {
   const settings = useAppStore((s) => s.settings)
   const activeDialog = useAppStore((s) => s.activeDialog)
   const pendingProtectedDialog = useAppStore((s) => s.pendingProtectedDialog)
+  const pendingProtectedAction = useAppStore((s) => s.pendingProtectedAction)
   const closeAllDialogs = useAppStore((s) => s.closeAllDialogs)
   const cancelProtectedDialog = useAppStore((s) => s.cancelProtectedDialog)
   const zenMode = useAppStore((s) => s.zenMode)
@@ -77,9 +78,10 @@ export function ShellLayout(): React.JSX.Element {
   const activeViewState = activeServiceId ? viewStates[activeServiceId] : undefined
   const activeService = activeServiceId ? findServiceById(servicesConfig, activeServiceId)?.service : null
   const isZenActive = zenMode && Boolean(activeServiceId)
+  const hasPendingAdminGate = pendingProtectedDialog !== null || pendingProtectedAction !== null
   const shouldHideNativeView =
     activeDialog !== null ||
-    pendingProtectedDialog !== null ||
+    hasPendingAdminGate ||
     isLocked ||
     Boolean(activeViewState?.error) ||
     Boolean(activeViewState?.certError) ||
@@ -108,11 +110,11 @@ export function ShellLayout(): React.JSX.Element {
 
   // Close open dialogs when the screen locks
   useEffect(() => {
-    if (isLocked && (activeDialog !== null || pendingProtectedDialog !== null)) {
+    if (isLocked && (activeDialog !== null || hasPendingAdminGate)) {
       closeAllDialogs()
       cancelProtectedDialog()
     }
-  }, [isLocked, activeDialog, pendingProtectedDialog, closeAllDialogs, cancelProtectedDialog])
+  }, [isLocked, activeDialog, hasPendingAdminGate, closeAllDialogs, cancelProtectedDialog])
 
   // Throttled user activity reporting for main-process idle lock timer
   useEffect(() => {
@@ -234,7 +236,7 @@ export function ShellLayout(): React.JSX.Element {
     ) {
       kb.hide()
     }
-  }, [activeDialog, pendingProtectedDialog, isLocked])
+  }, [activeDialog, hasPendingAdminGate, isLocked])
 
   // Hide embedded-view keyboard if user leaves the service view
   useEffect(() => {
@@ -337,14 +339,18 @@ export function ShellLayout(): React.JSX.Element {
 
         <div className="flex min-h-0 flex-1 overflow-hidden">
           {!isZenActive && <Sidebar />}
-          <main className="relative min-w-0 flex-1 overflow-hidden">
-            {activeServiceId ? <ServiceStage /> : <DashboardView />}
+          <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
+            <div className="relative min-h-0 flex-1 overflow-hidden">
+              {activeServiceId ? <ServiceStage /> : <DashboardView />}
+            </div>
+            {activeDialog === null && !hasPendingAdminGate && !isLocked && (
+              <VirtualKeyboard
+                floating={!activeServiceId}
+                getShellTarget={() => lastShellInputRef.current}
+              />
+            )}
           </main>
         </div>
-
-        {activeDialog === null && pendingProtectedDialog === null && !isLocked && (
-          <VirtualKeyboard getShellTarget={() => lastShellInputRef.current} />
-        )}
       </div>
 
       <AppSettingsDialog />

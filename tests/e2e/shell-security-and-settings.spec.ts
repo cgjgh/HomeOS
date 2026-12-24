@@ -110,6 +110,7 @@ test.describe('Shell, Security Posture & App Settings', () => {
         'listTrustedHosts',
         'loadServices',
         'loadSettings',
+        'lockAdmin',
         'lockNow',
         'minimizeWindow',
         'navigateView',

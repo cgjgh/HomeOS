@@ -241,13 +241,57 @@ test.describe('Lock Screen, Touch PIN Pad & Admin Protection', () => {
       await expect(reopened).toBeVisible()
       await expect(reopened.getByRole('heading', { name: 'Settings' })).toBeVisible()
 
+      // Closing Settings and opening Manage Services reuses the active admin session without re-prompting
+      await reopened.getByRole('button', { name: 'Close settings' }).click()
+      const lockAdminBtn = page.getByTestId('topbar-lock-admin-btn')
+      await expect(lockAdminBtn).toBeVisible()
+      await page.getByTestId('sidebar').getByRole('button', { name: 'Manage Services' }).click()
+      await expect(page.getByTestId('admin-gate-dialog')).toBeHidden()
+      await expect(page.getByRole('dialog')).toBeVisible()
+      await page.getByRole('button', { name: 'Close service manager' }).click()
+
+      // Clicking the TopBar Admin button immediately re-arms protection and enforces IPC AUTH_ERROR
+      await lockAdminBtn.click()
+      await expect(lockAdminBtn).toBeHidden()
+      const blockedIpc = await page.evaluate(() =>
+        (globalThis as unknown as { homeos: HomeOsApi }).homeos.updateSettings({ kioskMode: true })
+      )
+      expect(blockedIpc.ok).toBe(false)
+      if (!blockedIpc.ok) {
+        expect(blockedIpc.error.code).toBe('AUTH_ERROR')
+      }
+
+      // Re-open Settings, switch AdminGateDialog to keyboard mode, and verify vertical centering above VK
+      await page.getByTestId('sidebar').getByRole('button', { name: 'Settings' }).click()
+      const gate2 = page.getByTestId('admin-gate-dialog')
+      await expect(gate2).toBeVisible()
+      await gate2.getByRole('button', { name: 'Use Keyboard' }).click()
+      await gate2.getByRole('button', { name: 'Toggle admin keyboard' }).click()
+      const vk = page.getByTestId('virtual-keyboard')
+      await expect(vk).toBeVisible()
+      const gateBox = await gate2.boundingBox()
+      const vkBox = await vk.boundingBox()
+      expect(gateBox).not.toBeNull()
+      expect(vkBox).not.toBeNull()
+      if (gateBox && vkBox) {
+        const expectedCenter = vkBox.y / 2
+        const actualCenter = gateBox.y + gateBox.height / 2
+        expect(Math.abs(actualCenter - expectedCenter)).toBeLessThan(24)
+        expect(gateBox.y + gateBox.height).toBeLessThan(vkBox.y)
+      }
+      await gate2.getByLabel('Admin password').fill('2468')
+      await gate2.getByRole('button', { name: 'Verify' }).click()
+
+      const reopenedAgain = page.getByRole('dialog')
+      await expect(reopenedAgain).toBeVisible()
+
       // Remove password cleanly
-      await reopened.getByRole('tab', { name: 'Security' }).click()
-      await reopened.getByTestId('lock-clear-password-btn').click()
+      await reopenedAgain.getByRole('tab', { name: 'Security' }).click()
+      await reopenedAgain.getByTestId('lock-clear-password-btn').click()
       const confirmDialog = page.getByRole('alertdialog')
       await confirmDialog.getByLabel('Current password').fill('2468')
       await confirmDialog.getByRole('button', { name: 'Remove Password' }).click()
-      await expect(reopened.getByTestId('lock-settings-status')).toContainText('removed')
+      await expect(reopenedAgain.getByTestId('lock-settings-status')).toContainText('removed')
     } finally {
       await app.close()
       removeDirSafe(userDataDir)

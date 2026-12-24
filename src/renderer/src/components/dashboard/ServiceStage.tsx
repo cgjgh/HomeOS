@@ -24,6 +24,7 @@ export function ServiceStage(): React.JSX.Element {
 
   const zenMode = useAppStore((s) => s.zenMode)
   const setZenMode = useAppStore((s) => s.setZenMode)
+  const requestProtectedAction = useAppStore((s) => s.requestProtectedAction)
   const isLocked = useLockStore((s) => s.isLocked)
 
   const config = useServicesStore((s) => s.config)
@@ -124,19 +125,29 @@ export function ServiceStage(): React.JSX.Element {
   const applyZoom = (nextZoom: number): void => {
     const clamped = Number(Math.max(0.5, Math.min(2.0, nextZoom)).toFixed(2))
     void setViewZoom(service.id, clamped)
-    void setServiceZoom(group.id, service.id, clamped)
+    const lock = useLockStore.getState()
+    const canPersistZoom =
+      !lock.protectAdminActions ||
+      !lock.hasPassword ||
+      (lock.adminUnlockedUntil !== null && lock.adminUnlockedUntil > Date.now())
+    if (canPersistZoom) {
+      void setServiceZoom(group.id, service.id, clamped)
+    }
   }
 
-  const handleTrustAndRetry = async (): Promise<void> => {
-    if (!viewState?.certError) return
-    const ok = await trustHost({
-      host: viewState.certError.host,
-      fingerprint: viewState.certError.fingerprint,
-      label: service.name
+  const handleTrustAndRetry = (): void => {
+    const certError = viewState?.certError
+    if (!certError) return
+    requestProtectedAction(`trust certificate for ${certError.host}`, async () => {
+      const ok = await trustHost({
+        host: certError.host,
+        fingerprint: certError.fingerprint,
+        label: service.name
+      })
+      if (ok) {
+        await navigateView(service.id, 'reload')
+      }
     })
-    if (ok) {
-      await navigateView(service.id, 'reload')
-    }
   }
 
   return (
@@ -277,7 +288,11 @@ export function ServiceStage(): React.JSX.Element {
             type="button"
             aria-label="Clear service session"
             title="Clear cookies & cache for this service"
-            onClick={() => void clearViewSession(service.id)}
+            onClick={() =>
+              requestProtectedAction(`clear session for ${service.name}`, () =>
+                clearViewSession(service.id)
+              )
+            }
             className="touch-target flex cursor-pointer items-center justify-center rounded-xl border hover:bg-[var(--bg-hover)]"
             style={{ borderColor: 'var(--border-subtle)' }}
           >
@@ -313,7 +328,11 @@ export function ServiceStage(): React.JSX.Element {
             type="button"
             aria-label={service.pinned ? `Unpin ${service.name}` : `Pin ${service.name}`}
             aria-pressed={service.pinned}
-            onClick={() => void togglePin(group.id, service.id)}
+            onClick={() =>
+              requestProtectedAction('pin or unpin services', async () => {
+                await togglePin(group.id, service.id)
+              })
+            }
             className="touch-target flex cursor-pointer items-center gap-1.5 rounded-xl border px-3 text-xs font-medium hover:bg-[var(--bg-hover)]"
             style={{ borderColor: 'var(--border-subtle)' }}
           >
@@ -405,7 +424,7 @@ export function ServiceStage(): React.JSX.Element {
                 </button>
                 <button
                   type="button"
-                  onClick={() => void handleTrustAndRetry()}
+                  onClick={handleTrustAndRetry}
                   className="touch-target cursor-pointer rounded-xl bg-amber-500 px-4 text-sm font-semibold text-zinc-950 hover:bg-amber-400"
                 >
                   Trust This Host & Retry

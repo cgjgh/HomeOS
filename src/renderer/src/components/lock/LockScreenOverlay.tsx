@@ -97,6 +97,9 @@ export function LockScreenOverlay(): React.JSX.Element {
       style={{
         backgroundColor: hasLockWallpaper ? '#09090b' : 'rgba(9, 9, 11, 0.92)',
         color: 'var(--text-primary)',
+        ...(kbVisible && !usePinPad
+          ? { paddingBottom: 'calc(var(--vk-height, 280px) + 1.5rem)' }
+          : {}),
         ...(!hasLockWallpaper ? { backdropFilter: 'blur(24px)' } : {})
       }}
     >
@@ -109,9 +112,9 @@ export function LockScreenOverlay(): React.JSX.Element {
         />
       )}
       <div
-        className={`relative z-10 flex w-full max-w-md flex-col items-center gap-5 rounded-3xl border p-8 shadow-2xl ${
+        className={`relative z-10 flex max-h-full w-full max-w-md flex-col items-center gap-5 overflow-y-auto rounded-3xl border p-8 shadow-2xl ${
           hasLockWallpaper ? 'backdrop-blur-xl' : ''
-        } ${kbVisible && !usePinPad ? 'mb-[260px]' : ''}`}
+        }`}
         style={{
           backgroundColor: hasLockWallpaper ? 'rgba(17, 17, 21, 0.72)' : 'var(--bg-surface)',
           borderColor: hasLockWallpaper ? 'rgba(255, 255, 255, 0.14)' : 'var(--border-subtle)'

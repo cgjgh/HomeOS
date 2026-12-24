@@ -1,7 +1,9 @@
 import { Icon } from '@iconify/react'
+import { useAppStore } from '@/stores/useAppStore'
 import { useUpdaterStore } from '@/stores/useUpdaterStore'
 
 export function UpdateBanner(): React.JSX.Element | null {
+  const requestProtectedAction = useAppStore((s) => s.requestProtectedAction)
   const status = useUpdaterStore((s) => s.status)
   const availableVersion = useUpdaterStore((s) => s.availableVersion)
   const canAutoInstall = useUpdaterStore((s) => s.canAutoInstall)
@@ -49,7 +51,9 @@ export function UpdateBanner(): React.JSX.Element | null {
         {status === 'available' && canAutoInstall && (
           <button
             type="button"
-            onClick={() => void downloadUpdate()}
+            onClick={() =>
+              requestProtectedAction('download an application update', () => downloadUpdate())
+            }
             className="h-8 cursor-pointer rounded-lg bg-blue-500 px-3 text-xs font-semibold text-white hover:bg-blue-400"
           >
             Download
@@ -58,7 +62,9 @@ export function UpdateBanner(): React.JSX.Element | null {
         {status === 'downloaded' && canAutoInstall && (
           <button
             type="button"
-            onClick={() => void installUpdate()}
+            onClick={() =>
+              requestProtectedAction('restart and install the update', () => installUpdate())
+            }
             className="h-8 cursor-pointer rounded-lg bg-emerald-500 px-3 text-xs font-semibold text-zinc-950 hover:bg-emerald-400"
           >
             Restart & Install

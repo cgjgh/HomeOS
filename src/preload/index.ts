@@ -98,6 +98,7 @@ const homeOsApi: HomeOsApi = {
   unlock: (password: string) => ipcRenderer.invoke(IPC_CHANNELS.LOCK_UNLOCK, { password }),
   verifyLockPassword: (password: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.LOCK_VERIFY_PASSWORD, { password }),
+  lockAdmin: () => ipcRenderer.invoke(IPC_CHANNELS.LOCK_LOCK_ADMIN),
   reportUserActivity: () => ipcRenderer.send(IPC_CHANNELS.LOCK_REPORT_ACTIVITY),
   onLockStateChanged: (callback: (state: LockScreenPublicState) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, payload: LockScreenPublicState): void => {

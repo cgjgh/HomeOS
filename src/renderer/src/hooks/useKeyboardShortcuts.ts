@@ -48,7 +48,12 @@ export function useKeyboardShortcuts(): void {
           app.setZenMode(false)
           return
         }
-        if (app.activeDialog === null && app.pendingProtectedDialog === null && app.searchQuery) {
+        if (
+          app.activeDialog === null &&
+          app.pendingProtectedDialog === null &&
+          app.pendingProtectedAction === null &&
+          app.searchQuery
+        ) {
           event.preventDefault()
           app.setSearchQuery('')
         }

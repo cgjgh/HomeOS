@@ -91,6 +91,7 @@ export interface HomeOsApi {
   lockNow: () => Promise<IpcResult<LockScreenPublicState>>
   unlock: (password: string) => Promise<IpcResult<UnlockResult>>
   verifyLockPassword: (password: string) => Promise<IpcResult<UnlockResult>>
+  lockAdmin: () => Promise<IpcResult<LockScreenPublicState>>
   reportUserActivity: () => void
   onLockStateChanged: (callback: (state: LockScreenPublicState) => void) => () => void
   getSystemStats: () => Promise<IpcResult<SystemStats>>

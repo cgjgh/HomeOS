@@ -13,6 +13,7 @@ export function DashboardView(): React.JSX.Element {
   const searchQuery = useAppStore((s) => s.searchQuery)
   const setSearchQuery = useAppStore((s) => s.setSearchQuery)
   const requestProtectedDialog = useAppStore((s) => s.requestProtectedDialog)
+  const requestProtectedAction = useAppStore((s) => s.requestProtectedAction)
   const settingsRecovered = useAppStore((s) => s.recoveredFromCorruption)
   const settingsRecoveryMessage = useAppStore((s) => s.recoveryMessage)
   const isLocked = useLockStore((s) => s.isLocked)
@@ -180,7 +181,11 @@ export function DashboardView(): React.JSX.Element {
                     service={service}
                     health={enableHealthChecks ? healthMap[service.id] : undefined}
                     onOpen={(serviceId) => selectService(serviceId)}
-                    onTogglePin={(serviceId) => void togglePin(group.id, serviceId)}
+                    onTogglePin={(serviceId) =>
+                      requestProtectedAction('pin or unpin services', async () => {
+                        await togglePin(group.id, serviceId)
+                      })
+                    }
                   />
                 ))}
               </div>

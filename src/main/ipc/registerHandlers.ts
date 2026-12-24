@@ -172,6 +172,13 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
   } = deps
 
   const capMaxWarmViews = resolveEffectiveMaxWarmViews ?? ((requested: number) => requested)
+  const requireUnlocked = (): void => lockScreenController.assertNotLocked()
+  const requireAdmin = (): void => lockScreenController.assertAdminAuthorized()
+  const OPERATOR_SETTINGS_KEYS = new Set(['sidebarCollapsed', 'theme'])
+  const isOperatorSafeSettingsPatch = (patch: Record<string, unknown>): boolean => {
+    const keys = Object.keys(patch)
+    return keys.length > 0 && keys.every((key) => OPERATOR_SETTINGS_KEYS.has(key))
+  }
 
   registerIpcHandler<void, AppInfo>(ipcMain, IPC_CHANNELS.APP_GET_INFO, null, () => {
     const win = getMainWindow()
@@ -202,6 +209,11 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
     IPC_CHANNELS.SETTINGS_UPDATE,
     UpdateAppSettingsInputSchema,
     async (patch) => {
+      if (isOperatorSafeSettingsPatch(patch)) {
+        requireUnlocked()
+      } else {
+        requireAdmin()
+      }
       const current = getCurrentSettings()
       const merged: AppSettings = { ...current, ...patch }
       const saved = settingsStore.save(merged, { backup: current.backupOnSave })
@@ -242,6 +254,7 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
   )
 
   registerIpcHandler<void, AppSettings>(ipcMain, IPC_CHANNELS.SETTINGS_RESET, null, async () => {
+    requireAdmin()
     const current = getCurrentSettings()
     const defaults = settingsStore.reset({ backup: current.backupOnSave })
     setCurrentSettings(defaults)
@@ -274,6 +287,7 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
     IPC_CHANNELS.SERVICES_SAVE,
     ServicesSaveInputSchema,
     (input) => {
+      requireAdmin()
       let configToSave: ServicesConfig
 
       if ('rawYaml' in input) {
@@ -311,6 +325,7 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
   )
 
   registerIpcHandler<void, ServicesSaveResult>(ipcMain, IPC_CHANNELS.SERVICES_RESET, null, () => {
+    requireAdmin()
     const defaults = servicesStore.reset({ backup: getCurrentSettings().backupOnSave })
     return {
       config: defaults,
@@ -325,6 +340,7 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
     IPC_CHANNELS.SERVICES_IMPORT_FILE,
     ServicesImportFileInputSchema,
     async (input) => {
+      requireAdmin()
       let targetPath = isTestMode ? input?.filePath : undefined
       if (!targetPath) {
         const win = getMainWindow()
@@ -358,6 +374,7 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
     IPC_CHANNELS.SERVICES_CHECK_HEALTH,
     null,
     () => {
+      requireUnlocked()
       const loaded = servicesStore.load()
       return checkServicesHealth(loaded.data, { tlsTrustStore })
     }
@@ -368,7 +385,10 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
     ipcMain,
     IPC_CHANNELS.VIEWS_SHOW,
     ViewShowInputSchema,
-    (input) => viewManager.showView(input)
+    (input) => {
+      requireUnlocked()
+      return viewManager.showView(input)
+    }
   )
 
   registerIpcHandler<void, ViewPoolStatus>(
@@ -383,6 +403,7 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
     IPC_CHANNELS.VIEWS_SET_BOUNDS,
     ViewSetBoundsInputSchema,
     (bounds) => {
+      requireUnlocked()
       viewManager.setBounds(bounds)
     }
   )
@@ -398,28 +419,40 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
     ipcMain,
     IPC_CHANNELS.VIEWS_NAVIGATE_ACTION,
     ViewNavigateInputSchema,
-    (input) => viewManager.navigate(input.serviceId, input.action)
+    (input) => {
+      requireUnlocked()
+      return viewManager.navigate(input.serviceId, input.action)
+    }
   )
 
   registerIpcHandler<ViewSetZoomInput, ViewState | null>(
     ipcMain,
     IPC_CHANNELS.VIEWS_SET_ZOOM,
     ViewSetZoomInputSchema,
-    (input) => viewManager.setZoom(input.serviceId, input.zoomFactor)
+    (input) => {
+      requireUnlocked()
+      return viewManager.setZoom(input.serviceId, input.zoomFactor)
+    }
   )
 
   registerIpcHandler<{ serviceId: string }, ViewState | null>(
     ipcMain,
     IPC_CHANNELS.VIEWS_CLEAR_SESSION,
     ViewServiceIdInputSchema,
-    (input) => viewManager.clearSession(input.serviceId)
+    (input) => {
+      requireAdmin()
+      return viewManager.clearSession(input.serviceId)
+    }
   )
 
   registerIpcHandler<{ serviceId: string }, ViewPoolStatus>(
     ipcMain,
     IPC_CHANNELS.VIEWS_DESTROY,
     ViewServiceIdInputSchema,
-    (input) => viewManager.destroyView(input.serviceId)
+    (input) => {
+      requireAdmin()
+      return viewManager.destroyView(input.serviceId)
+    }
   )
 
   registerIpcHandler<{ serviceId: string }, ViewState | null>(
@@ -448,14 +481,20 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
     ipcMain,
     IPC_CHANNELS.TLS_TRUST_HOST,
     TlsTrustHostInputSchema,
-    (input) => tlsTrustStore.trust(input, { backup: getCurrentSettings().backupOnSave })
+    (input) => {
+      requireAdmin()
+      return tlsTrustStore.trust(input, { backup: getCurrentSettings().backupOnSave })
+    }
   )
 
   registerIpcHandler<TlsRevokeHostInput, TrustedHostEntry[]>(
     ipcMain,
     IPC_CHANNELS.TLS_REVOKE_HOST,
     TlsRevokeHostInputSchema,
-    (input) => tlsTrustStore.revoke(input.host, { backup: getCurrentSettings().backupOnSave })
+    (input) => {
+      requireAdmin()
+      return tlsTrustStore.revoke(input.host, { backup: getCurrentSettings().backupOnSave })
+    }
   )
 
   // --- Virtual Keyboard Embedded-Page Input Bridge ---
@@ -463,7 +502,10 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
     ipcMain,
     IPC_CHANNELS.KEYBOARD_SEND_KEY_TO_VIEW,
     SendKeyToViewInputSchema,
-    (input) => viewManager.sendKeyboardKey(input.serviceId, input.key)
+    (input) => {
+      requireUnlocked()
+      return viewManager.sendKeyboardKey(input.serviceId, input.key)
+    }
   )
 
   // --- Lock Screen Security ---
@@ -502,26 +544,42 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
     (input) => lockScreenController.verifyPassword(input.password)
   )
 
+  registerIpcHandler<void, LockScreenPublicState>(
+    ipcMain,
+    IPC_CHANNELS.LOCK_LOCK_ADMIN,
+    null,
+    () => lockScreenController.lockAdmin()
+  )
+
   // --- Cross-Platform System Stats, Network & Power ---
   registerIpcHandler<void, SystemStats>(
     ipcMain,
     IPC_CHANNELS.SYSTEM_GET_STATS,
     null,
-    () => systemAdapter.getStats()
+    () => {
+      requireUnlocked()
+      return systemAdapter.getStats()
+    }
   )
 
   registerIpcHandler<PowerActionInput, PowerActionResult>(
     ipcMain,
     IPC_CHANNELS.SYSTEM_POWER_ACTION,
     PowerActionInputSchema,
-    (input) => systemAdapter.powerAction(input.action)
+    (input) => {
+      requireAdmin()
+      return systemAdapter.powerAction(input.action)
+    }
   )
 
   registerIpcHandler<void, HardwareControlsState>(
     ipcMain,
     IPC_CHANNELS.HARDWARE_GET_STATE,
     null,
-    () => systemAdapter.getHardwareState()
+    () => {
+      requireUnlocked()
+      return systemAdapter.getHardwareState()
+    }
   )
 
   registerIpcHandler<SetBrightnessInput, HardwareControlsState>(
@@ -529,6 +587,7 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
     IPC_CHANNELS.HARDWARE_SET_BRIGHTNESS,
     SetBrightnessInputSchema,
     async (input) => {
+      requireUnlocked()
       const current = getCurrentSettings()
       if (current.autoBrightness) {
         const updated = settingsStore.save(
@@ -546,56 +605,80 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
     ipcMain,
     IPC_CHANNELS.HARDWARE_BLANK_SCREEN,
     null,
-    () => systemAdapter.blankScreen()
+    () => {
+      requireUnlocked()
+      return systemAdapter.blankScreen()
+    }
   )
 
   registerIpcHandler<SetVolumeInput, HardwareControlsState>(
     ipcMain,
     IPC_CHANNELS.HARDWARE_SET_VOLUME,
     SetVolumeInputSchema,
-    (input) => systemAdapter.setVolume(input.percent)
+    (input) => {
+      requireUnlocked()
+      return systemAdapter.setVolume(input.percent)
+    }
   )
 
   registerIpcHandler<SetMutedInput, HardwareControlsState>(
     ipcMain,
     IPC_CHANNELS.HARDWARE_SET_MUTED,
     SetMutedInputSchema,
-    (input) => systemAdapter.setMuted(input.muted)
+    (input) => {
+      requireUnlocked()
+      return systemAdapter.setMuted(input.muted)
+    }
   )
 
   registerIpcHandler<void, NetworkInterfaceInfo[]>(
     ipcMain,
     IPC_CHANNELS.NETWORK_LIST_INTERFACES,
     null,
-    () => systemAdapter.listInterfaces()
+    () => {
+      requireAdmin()
+      return systemAdapter.listInterfaces()
+    }
   )
 
   registerIpcHandler<ScanWifiInput, WifiNetworkInfo[]>(
     ipcMain,
     IPC_CHANNELS.NETWORK_SCAN_WIFI,
     ScanWifiInputSchema,
-    (input) => systemAdapter.scanWifi(input?.iface)
+    (input) => {
+      requireAdmin()
+      return systemAdapter.scanWifi(input?.iface)
+    }
   )
 
   registerIpcHandler<ConnectWifiInput, void>(
     ipcMain,
     IPC_CHANNELS.NETWORK_CONNECT_WIFI,
     ConnectWifiInputSchema,
-    (input) => systemAdapter.connectWifi(input)
+    (input) => {
+      requireAdmin()
+      return systemAdapter.connectWifi(input)
+    }
   )
 
   registerIpcHandler<{ iface: string }, void>(
     ipcMain,
     IPC_CHANNELS.NETWORK_DISCONNECT_WIFI,
     DisconnectWifiInputSchema,
-    (input) => systemAdapter.disconnectWifi(input.iface)
+    (input) => {
+      requireAdmin()
+      return systemAdapter.disconnectWifi(input.iface)
+    }
   )
 
   registerIpcHandler<ApplyIpConfigInput, void>(
     ipcMain,
     IPC_CHANNELS.NETWORK_APPLY_IP_CONFIG,
     ApplyIpConfigInputSchema,
-    (input) => systemAdapter.applyIpConfig(input)
+    (input) => {
+      requireAdmin()
+      return systemAdapter.applyIpConfig(input)
+    }
   )
 
   // --- Config Backup Bundle & Diagnostics ---
@@ -604,6 +687,7 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
     IPC_CHANNELS.CONFIG_EXPORT_BUNDLE,
     ConfigBundleFileInputSchema,
     async (input) => {
+      requireAdmin()
       let targetPath = isTestMode ? input?.filePath : undefined
       if (!targetPath) {
         const win = getMainWindow()
@@ -640,6 +724,7 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
     IPC_CHANNELS.CONFIG_IMPORT_BUNDLE,
     ConfigBundleFileInputSchema,
     async (input) => {
+      requireAdmin()
       let targetPath = isTestMode ? input?.filePath : undefined
       if (!targetPath) {
         const win = getMainWindow()
@@ -707,6 +792,7 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
     IPC_CHANNELS.DIAGNOSTICS_GET_REPORT,
     null,
     () => {
+      requireAdmin()
       const win = getMainWindow()
       const mem = process.memoryUsage()
       const toMb = (bytes: number): number => Math.round((bytes / (1024 * 1024)) * 10) / 10
@@ -748,17 +834,24 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
     ipcMain,
     IPC_CHANNELS.UPDATER_CHECK,
     null,
-    () => updaterController.checkForUpdates()
+    () => {
+      requireAdmin()
+      return updaterController.checkForUpdates()
+    }
   )
 
   registerIpcHandler<void, UpdaterState>(
     ipcMain,
     IPC_CHANNELS.UPDATER_DOWNLOAD,
     null,
-    () => updaterController.downloadUpdate()
+    () => {
+      requireAdmin()
+      return updaterController.downloadUpdate()
+    }
   )
 
   registerIpcHandler<void, void>(ipcMain, IPC_CHANNELS.UPDATER_INSTALL, null, () => {
+    requireAdmin()
     updaterController.installUpdate()
   })
 
@@ -774,7 +867,10 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
     ipcMain,
     IPC_CHANNELS.WALLPAPER_UPDATE_SLOT,
     UpdateWallpaperSlotInputSchema,
-    (input) => wallpaperManager.updateSlot(input)
+    (input) => {
+      requireAdmin()
+      return wallpaperManager.updateSlot(input)
+    }
   )
 
   registerIpcHandler<ImportWallpaperImageInput, ImportWallpaperImageResult>(
@@ -782,6 +878,7 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
     IPC_CHANNELS.WALLPAPER_IMPORT_IMAGE,
     ImportWallpaperImageInputSchema,
     async (input) => {
+      requireAdmin()
       let targetPath = isTestMode ? input?.filePath : undefined
       if (!targetPath) {
         const win = getMainWindow()
@@ -821,14 +918,20 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
     ipcMain,
     IPC_CHANNELS.WALLPAPER_DELETE_IMAGE,
     DeleteWallpaperImageInputSchema,
-    (input) => wallpaperManager.deleteLocalImage(input.id)
+    (input) => {
+      requireAdmin()
+      return wallpaperManager.deleteLocalImage(input.id)
+    }
   )
 
   registerIpcHandler<RefreshOnlineWallpaperInput, WallpaperPublicState>(
     ipcMain,
     IPC_CHANNELS.WALLPAPER_REFRESH_ONLINE,
     RefreshOnlineWallpaperInputSchema,
-    (input) => wallpaperManager.refreshOnline(input.target)
+    (input) => {
+      requireAdmin()
+      return wallpaperManager.refreshOnline(input.target)
+    }
   )
 
   // --- Weather ---
@@ -843,49 +946,66 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
     ipcMain,
     IPC_CHANNELS.WEATHER_UPDATE_CONFIG,
     UpdateWeatherConfigInputSchema,
-    (input) => weatherManager.updateConfig(input)
+    (input) => {
+      requireAdmin()
+      return weatherManager.updateConfig(input)
+    }
   )
 
   registerIpcHandler<void, WeatherPublicState>(
     ipcMain,
     IPC_CHANNELS.WEATHER_REFRESH,
     null,
-    () => weatherManager.refresh()
+    () => {
+      requireUnlocked()
+      return weatherManager.refresh()
+    }
   )
 
   registerIpcHandler<SearchWeatherLocationsInput, WeatherLocation[]>(
     ipcMain,
     IPC_CHANNELS.WEATHER_SEARCH_LOCATIONS,
     SearchWeatherLocationsInputSchema,
-    (input) => weatherManager.searchLocations(input.query)
+    (input) => {
+      requireAdmin()
+      return weatherManager.searchLocations(input.query)
+    }
   )
 
   registerIpcHandler<void, WeatherLocation>(
     ipcMain,
     IPC_CHANNELS.WEATHER_DETECT_LOCATION,
     null,
-    () => weatherManager.detectLocation()
+    () => {
+      requireAdmin()
+      return weatherManager.detectLocation()
+    }
   )
 
   // --- App Lifecycle ---
   registerIpcHandler<void, void>(ipcMain, IPC_CHANNELS.APP_RELOAD, null, () => {
+    requireUnlocked()
     getMainWindow()?.reload()
   })
 
   registerIpcHandler<void, void>(ipcMain, IPC_CHANNELS.APP_FORCE_RELOAD, null, () => {
+    requireUnlocked()
     getMainWindow()?.webContents.reloadIgnoringCache()
   })
 
   registerIpcHandler<void, void>(ipcMain, IPC_CHANNELS.APP_RELAUNCH, null, () => {
+    requireAdmin()
     app.relaunch()
     app.exit(0)
   })
 
   registerIpcHandler<void, void>(ipcMain, IPC_CHANNELS.APP_QUIT, null, () => {
+    requireAdmin()
     app.quit()
   })
 
   registerIpcHandler<void, boolean>(ipcMain, IPC_CHANNELS.APP_TOGGLE_FULLSCREEN, null, () => {
+    requireUnlocked()
     const win = getMainWindow()
     if (!win) return false
     const next = !win.isFullScreen()
@@ -899,10 +1019,12 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
   })
 
   registerIpcHandler<void, void>(ipcMain, IPC_CHANNELS.APP_WINDOW_MINIMIZE, null, () => {
+    requireUnlocked()
     getMainWindow()?.minimize()
   })
 
   registerIpcHandler<void, boolean>(ipcMain, IPC_CHANNELS.APP_WINDOW_TOGGLE_MAXIMIZE, null, () => {
+    requireUnlocked()
     const win = getMainWindow()
     if (!win) return false
     if (win.isMaximized()) {
