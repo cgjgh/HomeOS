@@ -1,0 +1,167 @@
+import { act, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { DEFAULT_APP_SETTINGS } from '@shared/schemas'
+import { App } from '@/App'
+import { useAppStore } from '@/stores/useAppStore'
+import { useServicesStore } from '@/stores/useServicesStore'
+import { useViewStore } from '@/stores/useViewStore'
+import { createMockHomeOsApi } from './mockApi'
+
+describe('ServiceStage', () => {
+  beforeEach(() => {
+    useAppStore.setState({
+      appInfo: null,
+      settings: { ...DEFAULT_APP_SETTINGS },
+      initialized: false,
+      loading: false,
+      error: null,
+      recoveredFromCorruption: false,
+      recoveryMessage: null,
+      isFullscreen: false,
+      requiresRestart: false,
+      restartReasons: [],
+      searchQuery: '',
+      activeDialog: null
+    })
+    useServicesStore.setState({
+      config: { groups: [] },
+      rawYaml: '',
+      filePath: '',
+      stats: { totalGroups: 0, totalServices: 0, pinnedServices: 0 },
+      initialized: false,
+      loading: false,
+      saving: false,
+      error: null,
+      recoveredFromCorruption: false,
+      recoveryMessage: null,
+      activeServiceId: null
+    })
+    useViewStore.setState({
+      viewStates: {},
+      poolStatus: {
+        maxWarmViews: 4,
+        activeServiceId: null,
+        overlayHidden: false,
+        warmServiceIds: []
+      },
+      trustedHosts: [],
+      error: null
+    })
+  })
+
+  it('calls showView on open and triggers toolbar navigation actions', async () => {
+    const api = createMockHomeOsApi()
+    const user = userEvent.setup()
+    render(<App />)
+
+    await waitFor(() => expect(screen.getAllByTestId('service-card')).toHaveLength(6))
+    await user.click(screen.getByRole('button', { name: 'Open Plex' }))
+
+    await waitFor(() => {
+      expect(api.showView).toHaveBeenCalledWith(
+        expect.objectContaining({ serviceId: 'plex', url: 'https://app.plex.tv' })
+      )
+    })
+
+    // Keep navigateView mock from returning stale pre-event state
+    vi.mocked(api.navigateView).mockResolvedValue({ ok: true, data: null })
+
+    // Enable back/forward via state update
+    act(() => {
+      useViewStore.getState().applyViewStateEvent({
+        serviceId: 'plex',
+        url: 'https://app.plex.tv/home',
+        title: 'Plex',
+        loading: false,
+        canGoBack: true,
+        canGoForward: true,
+        error: null,
+        certError: null
+      })
+    })
+
+    await user.click(await screen.findByRole('button', { name: 'Go back' }))
+    await user.click(screen.getByRole('button', { name: 'Go forward' }))
+    await user.click(screen.getByRole('button', { name: 'Reload service' }))
+
+    expect(api.navigateView).toHaveBeenCalledWith('plex', 'back')
+    expect(api.navigateView).toHaveBeenCalledWith('plex', 'forward')
+    expect(api.navigateView).toHaveBeenCalledWith('plex', 'reload')
+  })
+
+  it('renders load error overlay, hides native view, and retries on click', async () => {
+    const api = createMockHomeOsApi()
+    const user = userEvent.setup()
+    render(<App />)
+
+    await waitFor(() => expect(screen.getAllByTestId('service-card')).toHaveLength(6))
+    await user.click(screen.getByRole('button', { name: 'Open Plex' }))
+    await screen.findByTestId('service-toolbar')
+
+    act(() => {
+      useViewStore.getState().applyViewStateEvent({
+        serviceId: 'plex',
+        url: 'https://app.plex.tv',
+        title: '',
+        loading: false,
+        canGoBack: false,
+        canGoForward: false,
+        error: { code: -102, description: 'ERR_CONNECTION_REFUSED', url: 'https://app.plex.tv' },
+        certError: null
+      })
+    })
+
+    expect(await screen.findByTestId('view-error-overlay')).toHaveTextContent('ERR_CONNECTION_REFUSED')
+    await waitFor(() => {
+      expect(api.setViewOverlayHidden).toHaveBeenCalledWith(true)
+    })
+
+    await user.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(api.navigateView).toHaveBeenCalledWith('plex', 'reload')
+  })
+
+  it('renders untrusted cert warning and trusts host + reloads on approval', async () => {
+    const api = createMockHomeOsApi()
+    const user = userEvent.setup()
+    render(<App />)
+
+    await waitFor(() => expect(screen.getAllByTestId('service-card')).toHaveLength(6))
+    await user.click(screen.getByRole('button', { name: 'Open Plex' }))
+    await screen.findByTestId('service-toolbar')
+
+    act(() => {
+      useViewStore.getState().applyViewStateEvent({
+        serviceId: 'plex',
+        url: 'https://10.0.60.120/',
+        title: '',
+        loading: false,
+        canGoBack: false,
+        canGoForward: false,
+        error: null,
+        certError: {
+          url: 'https://10.0.60.120/',
+          host: '10.0.60.120',
+          error: 'ERR_CERT_AUTHORITY_INVALID',
+          fingerprint: 'sha256/TESTFP123',
+          issuerName: 'CN=PLC',
+          validExpiry: 1999999999
+        }
+      })
+    })
+
+    const overlay = await screen.findByTestId('cert-error-overlay')
+    expect(overlay).toHaveTextContent('10.0.60.120')
+    expect(overlay).toHaveTextContent('sha256/TESTFP123')
+
+    await user.click(screen.getByRole('button', { name: 'Trust This Host & Retry' }))
+    await waitFor(() => {
+      expect(api.trustTlsHost).toHaveBeenCalledWith({
+        host: '10.0.60.120',
+        fingerprint: 'sha256/TESTFP123',
+        label: 'Plex'
+      })
+    })
+    expect(api.navigateView).toHaveBeenCalledWith('plex', 'reload')
+  })
+})

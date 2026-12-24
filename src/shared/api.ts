@@ -12,6 +12,15 @@ import type {
   ServicesSaveResult,
   ServicesValidationResult
 } from './servicesSchemas'
+import type {
+  TlsTrustHostInput,
+  TrustedHostEntry,
+  ViewBounds,
+  ViewNavAction,
+  ViewPoolStatus,
+  ViewShowInput,
+  ViewState
+} from './viewsSchemas'
 
 export interface HomeOsApi {
   getAppInfo: () => Promise<IpcResult<AppInfo>>
@@ -22,6 +31,18 @@ export interface HomeOsApi {
   saveServices: (input: ServicesSaveInput) => Promise<IpcResult<ServicesSaveResult>>
   validateServicesYaml: (rawYaml: string) => Promise<IpcResult<ServicesValidationResult>>
   resetServices: () => Promise<IpcResult<ServicesSaveResult>>
+  showView: (input: ViewShowInput) => Promise<IpcResult<ViewState>>
+  hideViews: () => Promise<IpcResult<ViewPoolStatus>>
+  setViewBounds: (bounds: ViewBounds) => Promise<IpcResult<void>>
+  setViewOverlayHidden: (hidden: boolean) => Promise<IpcResult<ViewPoolStatus>>
+  navigateView: (serviceId: string, action: ViewNavAction) => Promise<IpcResult<ViewState | null>>
+  destroyView: (serviceId: string) => Promise<IpcResult<ViewPoolStatus>>
+  getViewState: (serviceId: string) => Promise<IpcResult<ViewState | null>>
+  getViewPoolStatus: () => Promise<IpcResult<ViewPoolStatus>>
+  onViewStateChanged: (callback: (state: ViewState) => void) => () => void
+  listTrustedHosts: () => Promise<IpcResult<TrustedHostEntry[]>>
+  trustTlsHost: (input: TlsTrustHostInput) => Promise<IpcResult<TrustedHostEntry[]>>
+  revokeTlsHost: (host: string) => Promise<IpcResult<TrustedHostEntry[]>>
   reload: () => Promise<IpcResult<void>>
   forceReload: () => Promise<IpcResult<void>>
   relaunch: () => Promise<IpcResult<void>>

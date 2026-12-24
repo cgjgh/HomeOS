@@ -1,16 +1,19 @@
+import { useEffect } from 'react'
 import { Icon } from '@iconify/react'
 import { cn } from '@/lib/cn'
 import { resolveTheme, useAppStore } from '@/stores/useAppStore'
 import { useServicesStore } from '@/stores/useServicesStore'
+import { useViewStore } from '@/stores/useViewStore'
 import { TopBar } from './TopBar'
 import { Sidebar } from './Sidebar'
 import { DashboardView } from '@/components/dashboard/DashboardView'
-import { ServiceStagePlaceholder } from '@/components/dashboard/ServiceStagePlaceholder'
+import { ServiceStage } from '@/components/dashboard/ServiceStage'
 import { AppSettingsDialog } from '@/components/settings/AppSettingsDialog'
 import { ServiceManagerDialog } from '@/components/settings/ServiceManagerDialog'
 
 export function ShellLayout(): React.JSX.Element {
   const settings = useAppStore((s) => s.settings)
+  const activeDialog = useAppStore((s) => s.activeDialog)
   const appError = useAppStore((s) => s.error)
   const clearAppError = useAppStore((s) => s.clearError)
 
@@ -18,12 +21,28 @@ export function ShellLayout(): React.JSX.Element {
   const servicesError = useServicesStore((s) => s.error)
   const clearServicesError = useServicesStore((s) => s.clearError)
 
+  const viewStates = useViewStore((s) => s.viewStates)
+  const viewError = useViewStore((s) => s.error)
+  const clearViewError = useViewStore((s) => s.clearError)
+  const setOverlayHidden = useViewStore((s) => s.setOverlayHidden)
+
+  const activeViewState = activeServiceId ? viewStates[activeServiceId] : undefined
+  const shouldHideNativeView =
+    activeDialog !== null ||
+    Boolean(activeViewState?.error) ||
+    Boolean(activeViewState?.certError)
+
+  useEffect(() => {
+    void setOverlayHidden(shouldHideNativeView)
+  }, [shouldHideNativeView, setOverlayHidden])
+
   const effectiveTheme = resolveTheme(settings.theme)
-  const bannerError = appError ?? servicesError
+  const bannerError = appError ?? servicesError ?? viewError
 
   const handleDismissError = (): void => {
     if (appError) clearAppError()
-    else clearServicesError()
+    else if (servicesError) clearServicesError()
+    else clearViewError()
   }
 
   return (
@@ -63,7 +82,7 @@ export function ShellLayout(): React.JSX.Element {
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <Sidebar />
         <main className="relative min-w-0 flex-1 overflow-hidden">
-          {activeServiceId ? <ServiceStagePlaceholder /> : <DashboardView />}
+          {activeServiceId ? <ServiceStage /> : <DashboardView />}
         </main>
       </div>
 

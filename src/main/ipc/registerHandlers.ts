@@ -17,8 +17,27 @@ import {
   type ServicesSaveResult,
   type ServicesValidationResult
 } from '@shared/servicesSchemas'
+import {
+  TlsRevokeHostInputSchema,
+  TlsTrustHostInputSchema,
+  ViewNavigateInputSchema,
+  ViewOverlayInputSchema,
+  ViewServiceIdInputSchema,
+  ViewSetBoundsInputSchema,
+  ViewShowInputSchema,
+  type TlsRevokeHostInput,
+  type TlsTrustHostInput,
+  type TrustedHostEntry,
+  type ViewBounds,
+  type ViewNavigateInput,
+  type ViewPoolStatus,
+  type ViewShowInput,
+  type ViewState
+} from '@shared/viewsSchemas'
 import type { ConfigStore } from '../config/configStore'
+import type { TlsTrustStore } from '../security/tlsTrustStore'
 import { serializeServicesYaml, validateServicesYaml } from '../services/servicesValidator'
+import type { ViewManager } from '../views/viewManager'
 import type { WindowEffectsController } from '../window/windowEffects'
 import { computeRestartRequirements, IpcAppError, registerIpcHandler } from './ipcRouter'
 
@@ -27,6 +46,8 @@ export interface RegisterHandlersDeps {
   ipcMain: IpcMain
   settingsStore: ConfigStore<AppSettings>
   servicesStore: ConfigStore<ServicesConfig>
+  tlsTrustStore: TlsTrustStore
+  viewManager: ViewManager
   effects: WindowEffectsController
   getMainWindow: () => BrowserWindow | null
   getBootSettings: () => AppSettings
@@ -41,6 +62,8 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
     ipcMain,
     settingsStore,
     servicesStore,
+    tlsTrustStore,
+    viewManager,
     effects,
     getMainWindow,
     getBootSettings,
@@ -83,6 +106,10 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
       const saved = settingsStore.save(merged, { backup: current.backupOnSave })
       setCurrentSettings(saved)
 
+      if (saved.maxWarmViews !== current.maxWarmViews) {
+        viewManager.setMaxWarmViews(saved.maxWarmViews)
+      }
+
       const win = getMainWindow()
       if (win && !win.isDestroyed()) {
         await effects.applyAll(win.webContents, saved)
@@ -101,6 +128,7 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
     const current = getCurrentSettings()
     const defaults = settingsStore.reset({ backup: current.backupOnSave })
     setCurrentSettings(defaults)
+    viewManager.setMaxWarmViews(defaults.maxWarmViews)
 
     const win = getMainWindow()
     if (win && !win.isDestroyed()) {
@@ -173,6 +201,87 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
       stats: computeServicesStats(defaults)
     }
   })
+
+  // --- Embedded Views (WebContentsView + LRU) ---
+  registerIpcHandler<ViewShowInput, ViewState>(
+    ipcMain,
+    IPC_CHANNELS.VIEWS_SHOW,
+    ViewShowInputSchema,
+    (input) => viewManager.showView(input)
+  )
+
+  registerIpcHandler<void, ViewPoolStatus>(
+    ipcMain,
+    IPC_CHANNELS.VIEWS_HIDE,
+    null,
+    () => viewManager.hideAll()
+  )
+
+  registerIpcHandler<ViewBounds, void>(
+    ipcMain,
+    IPC_CHANNELS.VIEWS_SET_BOUNDS,
+    ViewSetBoundsInputSchema,
+    (bounds) => {
+      viewManager.setBounds(bounds)
+    }
+  )
+
+  registerIpcHandler<{ hidden: boolean }, ViewPoolStatus>(
+    ipcMain,
+    IPC_CHANNELS.VIEWS_SET_OVERLAY_HIDDEN,
+    ViewOverlayInputSchema,
+    (input) => viewManager.setOverlayHidden(input.hidden)
+  )
+
+  registerIpcHandler<ViewNavigateInput, ViewState | null>(
+    ipcMain,
+    IPC_CHANNELS.VIEWS_NAVIGATE_ACTION,
+    ViewNavigateInputSchema,
+    (input) => viewManager.navigate(input.serviceId, input.action)
+  )
+
+  registerIpcHandler<{ serviceId: string }, ViewPoolStatus>(
+    ipcMain,
+    IPC_CHANNELS.VIEWS_DESTROY,
+    ViewServiceIdInputSchema,
+    (input) => viewManager.destroyView(input.serviceId)
+  )
+
+  registerIpcHandler<{ serviceId: string }, ViewState | null>(
+    ipcMain,
+    IPC_CHANNELS.VIEWS_GET_STATE,
+    ViewServiceIdInputSchema,
+    (input) => viewManager.getState(input.serviceId)
+  )
+
+  registerIpcHandler<void, ViewPoolStatus>(
+    ipcMain,
+    IPC_CHANNELS.VIEWS_GET_POOL_STATUS,
+    null,
+    () => viewManager.getPoolStatus()
+  )
+
+  // --- Scoped TLS Trust Allowlist ---
+  registerIpcHandler<void, TrustedHostEntry[]>(
+    ipcMain,
+    IPC_CHANNELS.TLS_LIST_TRUSTED,
+    null,
+    () => tlsTrustStore.list()
+  )
+
+  registerIpcHandler<TlsTrustHostInput, TrustedHostEntry[]>(
+    ipcMain,
+    IPC_CHANNELS.TLS_TRUST_HOST,
+    TlsTrustHostInputSchema,
+    (input) => tlsTrustStore.trust(input, { backup: getCurrentSettings().backupOnSave })
+  )
+
+  registerIpcHandler<TlsRevokeHostInput, TrustedHostEntry[]>(
+    ipcMain,
+    IPC_CHANNELS.TLS_REVOKE_HOST,
+    TlsRevokeHostInputSchema,
+    (input) => tlsTrustStore.revoke(input.host, { backup: getCurrentSettings().backupOnSave })
+  )
 
   // --- App Lifecycle ---
   registerIpcHandler<void, void>(ipcMain, IPC_CHANNELS.APP_RELOAD, null, () => {

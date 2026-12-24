@@ -4,6 +4,7 @@ import { Icon } from '@iconify/react'
 import type { ThemeMode } from '@shared/schemas'
 import { cn } from '@/lib/cn'
 import { useAppStore } from '@/stores/useAppStore'
+import { useViewStore } from '@/stores/useViewStore'
 
 const THEME_OPTIONS: { value: ThemeMode; label: string; icon: string }[] = [
   { value: 'dark', label: 'Dark', icon: 'lucide:moon' },
@@ -19,6 +20,9 @@ export function AppSettingsDialog(): React.JSX.Element {
   const closeDialog = useAppStore((s) => s.closeDialog)
   const updateSettings = useAppStore((s) => s.updateSettings)
   const resetSettings = useAppStore((s) => s.resetSettings)
+  const trustedHosts = useViewStore((s) => s.trustedHosts)
+  const revokeHost = useViewStore((s) => s.revokeHost)
+  const refreshPoolStatus = useViewStore((s) => s.refreshPoolStatus)
 
   const open = activeDialog === 'app-settings'
 
@@ -159,6 +163,101 @@ export function AppSettingsDialog(): React.JSX.Element {
                     </button>
                   )
                 })}
+              </div>
+            </section>
+
+            <section className="flex flex-col gap-3">
+              <h3 className="text-xs font-semibold tracking-wider uppercase" style={{ color: 'var(--text-muted)' }}>
+                Embedded Views & TLS
+              </h3>
+
+              <div
+                className="flex items-center justify-between gap-4 rounded-xl border px-4 py-3"
+                style={{
+                  backgroundColor: 'var(--bg-elevated)',
+                  borderColor: 'var(--border-subtle)'
+                }}
+              >
+                <div>
+                  <label htmlFor="setting-max-warm-views" className="block text-sm font-medium">
+                    Warm View Pool Size
+                  </label>
+                  <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                    Number of recent service tabs kept alive in memory (1–12).
+                  </p>
+                </div>
+                <input
+                  id="setting-max-warm-views"
+                  type="number"
+                  min={1}
+                  max={12}
+                  value={settings.maxWarmViews}
+                  onChange={(e) => {
+                    const value = Number(e.target.value)
+                    if (Number.isInteger(value) && value >= 1 && value <= 12) {
+                      void updateSettings({ maxWarmViews: value }).then(() => {
+                        void refreshPoolStatus()
+                      })
+                    }
+                  }}
+                  className="h-10 w-20 rounded-lg border px-3 text-center text-sm font-semibold outline-none focus:border-[var(--accent)]"
+                  style={{
+                    backgroundColor: 'var(--bg-surface)',
+                    borderColor: 'var(--border-subtle)'
+                  }}
+                />
+              </div>
+
+              <div
+                className="flex flex-col gap-2 rounded-xl border p-4"
+                style={{
+                  backgroundColor: 'var(--bg-elevated)',
+                  borderColor: 'var(--border-subtle)'
+                }}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-medium">Trusted Self-Signed Hosts</span>
+                  <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                    {trustedHosts.length} trusted
+                  </span>
+                </div>
+
+                {trustedHosts.length === 0 ? (
+                  <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                    No custom certificate exceptions. Self-signed LAN hosts are blocked until explicitly trusted.
+                  </p>
+                ) : (
+                  <ul className="flex flex-col gap-2" data-testid="trusted-hosts-list">
+                    {trustedHosts.map((entry) => (
+                      <li
+                        key={entry.host}
+                        className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2"
+                        style={{
+                          backgroundColor: 'var(--bg-surface)',
+                          borderColor: 'var(--border-subtle)'
+                        }}
+                      >
+                        <div className="min-w-0">
+                          <div className="truncate font-mono text-xs font-medium">
+                            {entry.host}
+                            {entry.label ? ` (${entry.label})` : ''}
+                          </div>
+                          <div className="truncate font-mono text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                            {entry.fingerprint}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          aria-label={`Revoke trust for ${entry.host}`}
+                          onClick={() => void revokeHost(entry.host)}
+                          className="h-8 shrink-0 cursor-pointer rounded-lg border border-red-500/40 bg-red-500/10 px-2.5 text-xs font-medium text-red-400 hover:bg-red-500/20"
+                        >
+                          Revoke
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
             </section>
 

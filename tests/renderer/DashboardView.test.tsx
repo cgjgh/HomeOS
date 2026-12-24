@@ -94,7 +94,7 @@ describe('DashboardView', () => {
     await waitFor(() => expect(screen.getAllByTestId('service-card')).toHaveLength(6))
     await user.click(screen.getByRole('button', { name: 'Open Plex' }))
 
-    expect(await screen.findByTestId('service-viewport')).toBeInTheDocument()
+    expect(await screen.findByTestId('service-toolbar')).toBeInTheDocument()
     expect(screen.getByTestId('topbar-subtitle')).toHaveTextContent('Plex')
 
     await user.click(screen.getByRole('button', { name: 'Back to Dashboard' }))

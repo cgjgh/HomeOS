@@ -30,7 +30,7 @@ Greenfield rebuild targeting **Raspberry Pi 4/5 (Linux ARM64)** and **Windows (x
 - Service Manager dialog: visual CRUD for groups/services + raw YAML editor with live YAML syntax & Zod validation diagnostics.
 - Extensive unit, component, and Electron E2E tests.
 
-### Phase 3 — `WebContentsView` Manager, LRU Hibernation & Scoped TLS Trust
+### Phase 3 — `WebContentsView` Manager, LRU Hibernation & Scoped TLS Trust *(Done)*
 - Main-process `ViewManager` managing `WebContentsView` instances synced to renderer viewport bounds via `ResizeObserver`.
 - LRU pool (configurable max warm views, default 4) to keep Pi 4/5 RAM bounded while switching fast between recent dashboards.
 - Automatic view hiding/re-showing when shell dialogs or lock screen open (clean z-ordering on Windows and Linux Wayland).

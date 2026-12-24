@@ -15,7 +15,19 @@ export const IPC_CHANNELS = {
   SERVICES_LOAD: 'services:load',
   SERVICES_SAVE: 'services:save',
   SERVICES_VALIDATE_YAML: 'services:validate-yaml',
-  SERVICES_RESET: 'services:reset'
+  SERVICES_RESET: 'services:reset',
+  VIEWS_SHOW: 'views:show',
+  VIEWS_HIDE: 'views:hide',
+  VIEWS_SET_BOUNDS: 'views:set-bounds',
+  VIEWS_SET_OVERLAY_HIDDEN: 'views:set-overlay-hidden',
+  VIEWS_NAVIGATE_ACTION: 'views:navigate-action',
+  VIEWS_DESTROY: 'views:destroy',
+  VIEWS_GET_STATE: 'views:get-state',
+  VIEWS_GET_POOL_STATUS: 'views:get-pool-status',
+  VIEWS_STATE_CHANGED: 'views:state-changed',
+  TLS_LIST_TRUSTED: 'tls:list-trusted',
+  TLS_TRUST_HOST: 'tls:trust-host',
+  TLS_REVOKE_HOST: 'tls:revoke-host'
 } as const
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS]

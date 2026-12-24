@@ -1,9 +1,12 @@
 import { join } from 'node:path'
 import { app, BrowserWindow, ipcMain } from 'electron'
+import { IPC_CHANNELS } from '@shared/channels'
 import { AppSettingsSchema, DEFAULT_APP_SETTINGS, type AppSettings } from '@shared/schemas'
 import { ConfigStore } from './config/configStore'
 import { registerIpcHandlers } from './ipc/registerHandlers'
+import { createTlsTrustStore } from './security/tlsTrustStore'
 import { createServicesStore } from './services/servicesStore'
+import { createElectronViewFactory, ViewManager } from './views/viewManager'
 import { createMainWindow } from './window/createMainWindow'
 import { WindowEffectsController } from './window/windowEffects'
 
@@ -24,12 +27,14 @@ const settingsStore = new ConfigStore<AppSettings>({
 })
 
 const servicesStore = createServicesStore(app.getPath('userData'), 10)
+const tlsTrustStore = createTlsTrustStore(app.getPath('userData'), 10)
 
 // Load settings synchronously BEFORE app ready so GPU flag takes effect
 const initialLoad = settingsStore.load()
 const bootSettings: AppSettings = { ...initialLoad.data }
 let currentSettings: AppSettings = { ...initialLoad.data }
 let initialRecoveryConsumed = false
+tlsTrustStore.load()
 
 if (!bootSettings.enableGpuAcceleration) {
   app.disableHardwareAcceleration()
@@ -37,6 +42,30 @@ if (!bootSettings.enableGpuAcceleration) {
 
 let mainWindow: BrowserWindow | null = null
 const effects = new WindowEffectsController()
+
+const viewManager = new ViewManager({
+  maxWarmViews: bootSettings.maxWarmViews,
+  tlsTrustStore,
+  createView: createElectronViewFactory(() => mainWindow),
+  onStateChanged: (state) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send(IPC_CHANNELS.VIEWS_STATE_CHANGED, state)
+    }
+  }
+})
+
+// Scoped TLS verification: NEVER disable cert validation globally.
+// Only allow explicitly trusted (host + fingerprint) certs inside managed WebContentsViews.
+app.on('certificate-error', (event, webContents, url, error, certificate, callback) => {
+  if (!viewManager.ownsWebContents(webContents.id)) {
+    callback(false)
+    return
+  }
+
+  event.preventDefault()
+  const allowed = viewManager.handleCertificateError(webContents.id, url, error, certificate)
+  callback(allowed)
+})
 
 const shouldLockSingleInstance = !isTestMode
 const gotSingleInstanceLock = shouldLockSingleInstance ? app.requestSingleInstanceLock() : true
@@ -59,6 +88,8 @@ if (!gotSingleInstanceLock) {
       ipcMain,
       settingsStore,
       servicesStore,
+      tlsTrustStore,
+      viewManager,
       effects,
       getMainWindow: () => mainWindow,
       getBootSettings: () => bootSettings,
@@ -80,6 +111,7 @@ if (!gotSingleInstanceLock) {
     })
 
     mainWindow.on('closed', () => {
+      viewManager.destroyAll()
       mainWindow = null
     })
 

@@ -9,6 +9,12 @@ import {
   type ServicesConfig,
   type ServicesValidationResult
 } from '@shared/servicesSchemas'
+import {
+  normalizeHostKey,
+  type TrustedHostEntry,
+  type ViewPoolStatus,
+  type ViewState
+} from '@shared/viewsSchemas'
 
 export const MOCK_APP_INFO: AppInfo = {
   name: 'homeos',
@@ -51,12 +57,22 @@ function validateYamlMock(rawYaml: string): ServicesValidationResult {
 
 export function createMockHomeOsApi(
   initialSettings: Partial<AppSettings> = {},
-  initialServices: ServicesConfig = DEFAULT_SERVICES_CONFIG
+  initialServices: ServicesConfig = DEFAULT_SERVICES_CONFIG,
+  initialTrustedHosts: TrustedHostEntry[] = []
 ) {
   const bootSettings: AppSettings = { ...DEFAULT_APP_SETTINGS, ...initialSettings }
   let current: AppSettings = { ...bootSettings }
   let currentServices: ServicesConfig = structuredClone(initialServices)
+  let trustedHosts: TrustedHostEntry[] = structuredClone(initialTrustedHosts)
   let fullscreen = false
+
+  const viewStates = new Map<string, ViewState>()
+  let poolStatus: ViewPoolStatus = {
+    maxWarmViews: current.maxWarmViews,
+    activeServiceId: null,
+    overlayHidden: false,
+    warmServiceIds: []
+  }
 
   const api: HomeOsApi = {
     getAppInfo: vi.fn(async () => ({ ok: true as const, data: MOCK_APP_INFO })),
@@ -66,6 +82,7 @@ export function createMockHomeOsApi(
     })),
     updateSettings: vi.fn(async (patch) => {
       current = { ...current, ...patch }
+      poolStatus = { ...poolStatus, maxWarmViews: current.maxWarmViews }
       const restartReasons: ('kioskMode' | 'enableGpuAcceleration')[] = []
       if (current.kioskMode !== bootSettings.kioskMode) restartReasons.push('kioskMode')
       if (current.enableGpuAcceleration !== bootSettings.enableGpuAcceleration) {
@@ -82,6 +99,7 @@ export function createMockHomeOsApi(
     }),
     resetSettings: vi.fn(async () => {
       current = { ...DEFAULT_APP_SETTINGS }
+      poolStatus = { ...poolStatus, maxWarmViews: current.maxWarmViews }
       return { ok: true as const, data: { ...current } }
     }),
     loadServices: vi.fn(async () => ({
@@ -139,6 +157,76 @@ export function createMockHomeOsApi(
           stats: computeServicesStats(currentServices)
         }
       }
+    }),
+    showView: vi.fn(async (input) => {
+      const existing = viewStates.get(input.serviceId)
+      const state: ViewState = existing ?? {
+        serviceId: input.serviceId,
+        url: input.url,
+        title: '',
+        loading: false,
+        canGoBack: false,
+        canGoForward: false,
+        error: null,
+        certError: null
+      }
+      viewStates.set(input.serviceId, state)
+      poolStatus = {
+        ...poolStatus,
+        activeServiceId: input.serviceId,
+        warmServiceIds: [
+          input.serviceId,
+          ...poolStatus.warmServiceIds.filter((id) => id !== input.serviceId)
+        ].slice(0, current.maxWarmViews)
+      }
+      return { ok: true as const, data: { ...state } }
+    }),
+    hideViews: vi.fn(async () => {
+      poolStatus = { ...poolStatus, activeServiceId: null }
+      return { ok: true as const, data: { ...poolStatus } }
+    }),
+    setViewBounds: vi.fn(async () => ({ ok: true as const, data: undefined })),
+    setViewOverlayHidden: vi.fn(async (hidden) => {
+      poolStatus = { ...poolStatus, overlayHidden: hidden }
+      return { ok: true as const, data: { ...poolStatus } }
+    }),
+    navigateView: vi.fn(async (serviceId, _action) => {
+      const existing = viewStates.get(serviceId) ?? null
+      return { ok: true as const, data: existing ? { ...existing } : null }
+    }),
+    destroyView: vi.fn(async (serviceId) => {
+      viewStates.delete(serviceId)
+      poolStatus = {
+        ...poolStatus,
+        warmServiceIds: poolStatus.warmServiceIds.filter((id) => id !== serviceId),
+        activeServiceId: poolStatus.activeServiceId === serviceId ? null : poolStatus.activeServiceId
+      }
+      return { ok: true as const, data: { ...poolStatus } }
+    }),
+    getViewState: vi.fn(async (serviceId) => {
+      const existing = viewStates.get(serviceId) ?? null
+      return { ok: true as const, data: existing ? { ...existing } : null }
+    }),
+    getViewPoolStatus: vi.fn(async () => ({ ok: true as const, data: { ...poolStatus } })),
+    onViewStateChanged: vi.fn(() => () => undefined),
+    listTrustedHosts: vi.fn(async () => ({ ok: true as const, data: structuredClone(trustedHosts) })),
+    trustTlsHost: vi.fn(async (input) => {
+      const host = normalizeHostKey(input.host)
+      trustedHosts = [
+        ...trustedHosts.filter((h) => h.host !== host),
+        {
+          host,
+          fingerprint: input.fingerprint.toLowerCase(),
+          addedAt: new Date().toISOString(),
+          label: input.label
+        }
+      ]
+      return { ok: true as const, data: structuredClone(trustedHosts) }
+    }),
+    revokeTlsHost: vi.fn(async (host) => {
+      const key = normalizeHostKey(host)
+      trustedHosts = trustedHosts.filter((h) => h.host !== key)
+      return { ok: true as const, data: structuredClone(trustedHosts) }
     }),
     reload: vi.fn(async () => ({ ok: true as const, data: undefined })),
     forceReload: vi.fn(async () => ({ ok: true as const, data: undefined })),

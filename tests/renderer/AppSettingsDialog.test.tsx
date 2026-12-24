@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { DEFAULT_APP_SETTINGS } from '@shared/schemas'
 import { App } from '@/App'
 import { useAppStore } from '@/stores/useAppStore'
+import { useViewStore } from '@/stores/useViewStore'
 import { createMockHomeOsApi } from './mockApi'
 
 describe('AppSettingsDialog', () => {
@@ -77,5 +78,28 @@ describe('AppSettingsDialog', () => {
     expect(api.reload).toHaveBeenCalledTimes(1)
     expect(api.forceReload).toHaveBeenCalledTimes(1)
     expect(api.resetSettings).toHaveBeenCalledTimes(1)
+  })
+
+  it('lists trusted TLS hosts and allows revoking trust', async () => {
+    const api = createMockHomeOsApi({}, undefined, [
+      {
+        host: '10.0.60.120',
+        fingerprint: 'sha256/abc123',
+        addedAt: '2026-12-23T00:00:00.000Z',
+        label: 'PLC'
+      }
+    ])
+    useViewStore.setState({ trustedHosts: [] })
+    const user = userEvent.setup()
+    render(<App />)
+
+    await user.click(await screen.findByRole('button', { name: 'App Settings' }))
+    const list = await screen.findByTestId('trusted-hosts-list')
+    expect(list).toHaveTextContent('10.0.60.120')
+
+    await user.click(screen.getByRole('button', { name: 'Revoke trust for 10.0.60.120' }))
+    await waitFor(() => {
+      expect(api.revokeTlsHost).toHaveBeenCalledWith('10.0.60.120')
+    })
   })
 })

@@ -10,7 +10,8 @@ export const AppSettingsSchema = z.object({
   reducedMotion: z.boolean().default(false),
   backupOnSave: z.boolean().default(true),
   theme: ThemeModeSchema.default('dark'),
-  sidebarCollapsed: z.boolean().default(false)
+  sidebarCollapsed: z.boolean().default(false),
+  maxWarmViews: z.number().int().min(1).max(12).default(4)
 })
 
 export type AppSettings = z.infer<typeof AppSettingsSchema>

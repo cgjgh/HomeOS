@@ -3,6 +3,13 @@ import { IPC_CHANNELS } from '@shared/channels'
 import type { HomeOsApi } from '@shared/api'
 import type { UpdateAppSettingsInput } from '@shared/schemas'
 import type { ServicesSaveInput } from '@shared/servicesSchemas'
+import type {
+  TlsTrustHostInput,
+  ViewBounds,
+  ViewNavAction,
+  ViewShowInput,
+  ViewState
+} from '@shared/viewsSchemas'
 
 const homeOsApi: HomeOsApi = {
   getAppInfo: () => ipcRenderer.invoke(IPC_CHANNELS.APP_GET_INFO),
@@ -15,6 +22,31 @@ const homeOsApi: HomeOsApi = {
   validateServicesYaml: (rawYaml: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.SERVICES_VALIDATE_YAML, { rawYaml }),
   resetServices: () => ipcRenderer.invoke(IPC_CHANNELS.SERVICES_RESET),
+  showView: (input: ViewShowInput) => ipcRenderer.invoke(IPC_CHANNELS.VIEWS_SHOW, input),
+  hideViews: () => ipcRenderer.invoke(IPC_CHANNELS.VIEWS_HIDE),
+  setViewBounds: (bounds: ViewBounds) => ipcRenderer.invoke(IPC_CHANNELS.VIEWS_SET_BOUNDS, bounds),
+  setViewOverlayHidden: (hidden: boolean) =>
+    ipcRenderer.invoke(IPC_CHANNELS.VIEWS_SET_OVERLAY_HIDDEN, { hidden }),
+  navigateView: (serviceId: string, action: ViewNavAction) =>
+    ipcRenderer.invoke(IPC_CHANNELS.VIEWS_NAVIGATE_ACTION, { serviceId, action }),
+  destroyView: (serviceId: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.VIEWS_DESTROY, { serviceId }),
+  getViewState: (serviceId: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.VIEWS_GET_STATE, { serviceId }),
+  getViewPoolStatus: () => ipcRenderer.invoke(IPC_CHANNELS.VIEWS_GET_POOL_STATUS),
+  onViewStateChanged: (callback: (state: ViewState) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, state: ViewState): void => {
+      callback(state)
+    }
+    ipcRenderer.on(IPC_CHANNELS.VIEWS_STATE_CHANGED, listener)
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.VIEWS_STATE_CHANGED, listener)
+    }
+  },
+  listTrustedHosts: () => ipcRenderer.invoke(IPC_CHANNELS.TLS_LIST_TRUSTED),
+  trustTlsHost: (input: TlsTrustHostInput) =>
+    ipcRenderer.invoke(IPC_CHANNELS.TLS_TRUST_HOST, input),
+  revokeTlsHost: (host: string) => ipcRenderer.invoke(IPC_CHANNELS.TLS_REVOKE_HOST, { host }),
   reload: () => ipcRenderer.invoke(IPC_CHANNELS.APP_RELOAD),
   forceReload: () => ipcRenderer.invoke(IPC_CHANNELS.APP_FORCE_RELOAD),
   relaunch: () => ipcRenderer.invoke(IPC_CHANNELS.APP_RELAUNCH),

@@ -76,19 +76,31 @@ test.describe('HomeOS Phase 1 E2E', () => {
       expect(posture.hasModule).toBe(false)
       expect(posture.hasHomeos).toBe(true)
       expect(posture.homeosKeys).toEqual([
+        'destroyView',
         'forceReload',
         'getAppInfo',
         'getFullscreen',
+        'getViewPoolStatus',
+        'getViewState',
+        'hideViews',
+        'listTrustedHosts',
         'loadServices',
         'loadSettings',
+        'navigateView',
         'onFullscreenChanged',
+        'onViewStateChanged',
         'quit',
         'relaunch',
         'reload',
         'resetServices',
         'resetSettings',
+        'revokeTlsHost',
         'saveServices',
+        'setViewBounds',
+        'setViewOverlayHidden',
+        'showView',
         'toggleFullscreen',
+        'trustTlsHost',
         'updateSettings',
         'validateServicesYaml'
       ])

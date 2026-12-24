@@ -15,7 +15,8 @@ describe('shared schemas', () => {
       reducedMotion: false,
       backupOnSave: true,
       theme: 'dark',
-      sidebarCollapsed: false
+      sidebarCollapsed: false,
+      maxWarmViews: 4
     })
   })
 
