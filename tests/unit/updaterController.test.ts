@@ -50,6 +50,7 @@ describe('UpdaterController', () => {
     const controller = new UpdaterController({
       currentVersion: '0.1.0',
       isPackaged: true,
+      platform: 'win32',
       backend,
       onStateChanged: (s) => events.push(s)
     })
