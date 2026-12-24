@@ -73,12 +73,12 @@ export function TopBar(): React.JSX.Element {
           onClick={() => selectService(null)}
           className="flex cursor-pointer items-center gap-2 rounded-lg px-1.5 py-1 text-left hover:bg-[var(--bg-hover)]"
         >
-          <div
-            className="flex h-8 w-8 items-center justify-center rounded-lg text-sm font-bold text-white"
-            style={{ backgroundColor: 'var(--accent)' }}
-          >
-            H
-          </div>
+          <img
+            src="./icon.svg"
+            alt=""
+            aria-hidden="true"
+            className="h-8 w-8 shrink-0 rounded-lg"
+          />
           <div className="hidden sm:block">
             <div className="text-sm leading-tight font-semibold">HomeOS</div>
             <div

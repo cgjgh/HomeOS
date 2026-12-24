@@ -1,5 +1,6 @@
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { BrowserWindow } from 'electron'
+import { app, BrowserWindow } from 'electron'
 import { IPC_CHANNELS } from '@shared/channels'
 import type { AppSettings } from '@shared/schemas'
 import type { WindowEffectsController } from './windowEffects'
@@ -10,8 +11,20 @@ export interface CreateMainWindowOptions {
   getCurrentSettings: () => AppSettings
 }
 
+function resolveWindowIconPath(): string | undefined {
+  const candidates = [
+    join(app.getAppPath(), 'build', 'icon.png'),
+    join(__dirname, '../../build/icon.png')
+  ]
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) return candidate
+  }
+  return undefined
+}
+
 export function createMainWindow(options: CreateMainWindowOptions): BrowserWindow {
   const { settings, effects, getCurrentSettings } = options
+  const iconPath = resolveWindowIconPath()
 
   const mainWindow = new BrowserWindow({
     width: 1280,
@@ -21,6 +34,7 @@ export function createMainWindow(options: CreateMainWindowOptions): BrowserWindo
     show: false,
     frame: false,
     kiosk: settings.kioskMode,
+    ...(iconPath ? { icon: iconPath } : {}),
     backgroundColor: settings.theme === 'light' ? '#f8fafc' : '#09090b',
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),

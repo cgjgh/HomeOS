@@ -1,6 +1,6 @@
 {
   "name": "homeos",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Touch-first kiosk dashboard shell for Raspberry Pi 4/5 and Windows",
   "main": "./out/main/index.js",
@@ -15,7 +15,7 @@
     "test:e2e": "npm run build && playwright test",
     "test": "npm run test:unit && npm run test:renderer",
     "test:all": "npm run typecheck && npm run lint && npm run test && npm run test:e2e",
-    "package:dir": "npm run build && electron-builder --dir",
+    "package:dir": "npm run build && electron-builder --dir -c.win.signAndEditExecutable=false",
     "package:win": "npm run build && electron-builder --win --x64",
     "package:rpi": "npm run build && electron-builder --linux deb AppImage --arm64"
   },

@@ -1,5 +1,7 @@
+import * as crypto from 'node:crypto'
 import * as http from 'node:http'
 import * as https from 'node:https'
+import type { TLSSocket } from 'node:tls'
 import {
   type ServiceHealthEntry,
   type ServiceHealthMap,
@@ -11,17 +13,28 @@ import type { TlsTrustStore } from '../security/tlsTrustStore'
 export interface ProbeServiceOptions {
   timeoutMs?: number
   tlsTrustStore?: TlsTrustStore
+  ca?: string | Buffer
   now?: () => number
+}
+
+export function computeElectronCertFingerprint(raw: Buffer): string {
+  return `sha256/${crypto.createHash('sha256').update(raw).digest('base64')}`
 }
 
 function sendHttpRequest(
   targetUrl: URL,
   method: 'HEAD' | 'GET',
   timeoutMs: number,
-  tlsTrustStore?: TlsTrustStore
+  tlsTrustStore?: TlsTrustStore,
+  ca?: string | Buffer
 ): Promise<{ ok: boolean; statusCode?: number }> {
   const isHttps = targetUrl.protocol === 'https:'
   const hostKey = normalizeHostKey(targetUrl.href)
+  const isHostPinned = Boolean(
+    isHttps &&
+      tlsTrustStore &&
+      tlsTrustStore.list().some((entry) => normalizeHostKey(entry.host) === hostKey)
+  )
 
   return new Promise((resolve) => {
     let settled = false
@@ -37,21 +50,14 @@ function sendHttpRequest(
       port: targetUrl.port || (isHttps ? 443 : 80),
       path: `${targetUrl.pathname || '/'}${targetUrl.search || ''}`,
       timeout: timeoutMs,
-      rejectUnauthorized: true
-    }
-
-    if (isHttps && tlsTrustStore) {
-      requestOptions.checkServerIdentity = (_host, cert) => {
-        if (tlsTrustStore.isTrusted(hostKey, cert.fingerprint256 || '')) {
-          return undefined
-        }
-        return new Error('Untrusted certificate')
-      }
-      // Still verify CA certs unless explicitly allowlisted via tlsTrustStore
-      const trustedEntries = tlsTrustStore.list()
-      if (trustedEntries.some((entry) => normalizeHostKey(entry.host) === hostKey)) {
-        requestOptions.rejectUnauthorized = false
-      }
+      headers: {
+        'User-Agent': 'HomeOS/1.0'
+      },
+      // For normal HTTPS hosts, keep Node's standard CA & hostname verification intact.
+      // Only bypass CA validation for hosts explicitly pinned in tlsTrustStore, then
+      // enforce exact certificate fingerprint pinning on secureConnect below.
+      rejectUnauthorized: !isHostPinned,
+      ...(ca && !isHostPinned ? { ca } : {})
     }
 
     const transport = isHttps ? https : http
@@ -60,6 +66,27 @@ function sendHttpRequest(
       res.resume()
       finish({ ok: code > 0 && code < 500, statusCode: code })
     })
+
+    if (isHostPinned && tlsTrustStore) {
+      req.on('socket', (socket) => {
+        socket.once('secureConnect', () => {
+          const tlsSocket = socket as TLSSocket
+          const cert = tlsSocket.getPeerCertificate(false)
+          if (!cert || (!cert.raw && !cert.fingerprint256)) {
+            req.destroy(new Error('Missing peer certificate'))
+            return
+          }
+          const electronFp = cert.raw ? computeElectronCertFingerprint(cert.raw) : ''
+          const hexFp = cert.fingerprint256 || ''
+          const trusted =
+            (electronFp && tlsTrustStore.isTrusted(hostKey, electronFp)) ||
+            (hexFp && tlsTrustStore.isTrusted(hostKey, hexFp))
+          if (!trusted) {
+            req.destroy(new Error('Pinned certificate mismatch'))
+          }
+        })
+      })
+    }
 
     req.on('timeout', () => {
       req.destroy()
@@ -76,7 +103,7 @@ export async function probeServiceUrl(
   url: string,
   options: ProbeServiceOptions = {}
 ): Promise<ServiceHealthEntry> {
-  const timeoutMs = options.timeoutMs ?? 2500
+  const timeoutMs = options.timeoutMs ?? 4000
   const now = options.now ?? (() => Date.now())
   const start = now()
 
@@ -90,9 +117,9 @@ export async function probeServiceUrl(
     return { status: 'unknown', checkedAt: now() }
   }
 
-  let result = await sendHttpRequest(parsed, 'HEAD', timeoutMs, options.tlsTrustStore)
+  let result = await sendHttpRequest(parsed, 'HEAD', timeoutMs, options.tlsTrustStore, options.ca)
   if (result.statusCode === 405) {
-    result = await sendHttpRequest(parsed, 'GET', timeoutMs, options.tlsTrustStore)
+    result = await sendHttpRequest(parsed, 'GET', timeoutMs, options.tlsTrustStore, options.ca)
   }
 
   const end = now()

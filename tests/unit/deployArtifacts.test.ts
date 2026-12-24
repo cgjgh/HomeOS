@@ -6,17 +6,24 @@ import { describe, expect, it } from 'vitest'
 const ROOT = path.resolve(__dirname, '../..')
 
 describe('packaging & Raspberry Pi deployment artifacts', () => {
-  it('defines valid electron-builder.yml with ARM64 Linux and x64 Windows targets', () => {
+  it('defines valid electron-builder.yml with ARM64 Linux and x64 Windows targets and icons', () => {
     const raw = fs.readFileSync(path.join(ROOT, 'electron-builder.yml'), 'utf8')
     const parsed = yaml.load(raw) as {
       appId: string
-      linux: { target: Array<{ target: string; arch: string[] }> }
-      win: { target: Array<{ target: string; arch: string[] }> }
+      linux: { icon?: string; target: Array<{ target: string; arch: string[] }> }
+      win: { icon?: string; target: Array<{ target: string; arch: string[] }> }
     }
 
     expect(parsed.appId).toBe('com.homeos.kiosk')
+    expect(parsed.linux.icon).toBe('build/icon.png')
+    expect(parsed.win.icon).toBe('build/icon.ico')
     expect(parsed.linux.target.some((t) => t.target === 'deb' && t.arch.includes('arm64'))).toBe(true)
     expect(parsed.win.target.some((t) => t.target === 'nsis' && t.arch.includes('x64'))).toBe(true)
+
+    for (const file of ['build/icon.svg', 'build/icon.png', 'build/icon.ico']) {
+      const stat = fs.statSync(path.join(ROOT, file))
+      expect(stat.size).toBeGreaterThan(100)
+    }
   })
 
   it('defines valid GitHub Actions CI and Release workflows', () => {
