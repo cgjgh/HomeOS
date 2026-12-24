@@ -136,7 +136,7 @@ async function getFreeClosedPort(): Promise<number> {
   return port
 }
 
-test.describe('HomeOS Phase 3 E2E (WebContentsView, LRU, TLS)', () => {
+test.describe('Embedded WebContentsView, LRU Pool & Scoped TLS', () => {
   test('opens local HTTP service in WebContentsView, handles nav, and detaches on return', async () => {
     const userDataDir = createTempDir()
     const { server, url } = await startHttpServer((req, res) => {

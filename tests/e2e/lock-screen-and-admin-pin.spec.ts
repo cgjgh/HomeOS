@@ -63,7 +63,7 @@ async function startSimpleServer(): Promise<{ server: http.Server; url: string }
   return { server, url: `http://127.0.0.1:${port}` }
 }
 
-test.describe('HomeOS Phase 5 E2E (Secure Lock Screen)', () => {
+test.describe('Lock Screen, Touch PIN Pad & Admin Protection', () => {
   test('hashes password with scrypt on disk, locks, and unlocks via Virtual Keyboard', async () => {
     const userDataDir = createTempDir()
     const app = await launchHomeOs(userDataDir)
@@ -197,6 +197,49 @@ test.describe('HomeOS Phase 5 E2E (Secure Lock Screen)', () => {
       await expect(page2.getByTestId('lock-screen-overlay')).toBeVisible({ timeout: 6000 })
     } finally {
       await app2.close()
+      removeDirSafe(userDataDir)
+    }
+  })
+
+  test('protects admin dialogs with Touch PIN Pad and allows removing password', async () => {
+    const userDataDir = createTempDir()
+    const app = await launchHomeOs(userDataDir)
+
+    try {
+      const page = await app.firstWindow()
+      await page.getByTestId('sidebar').getByRole('button', { name: 'App Settings' }).click()
+      const settingsDialog = page.getByRole('dialog')
+
+      await settingsDialog.locator('#lock-new-password').fill('2468')
+      await settingsDialog.locator('#lock-confirm-password').fill('2468')
+      await settingsDialog.locator('#lock-protect-admin').click()
+      await settingsDialog.locator('#lock-pin-pad').click()
+      await settingsDialog.getByRole('button', { name: 'Save Lock Settings' }).click()
+      await expect(settingsDialog.getByTestId('lock-settings-status')).toContainText('saved')
+
+      await settingsDialog.getByRole('button', { name: 'Close settings' }).click()
+
+      // Re-opening App Settings now prompts AdminGateDialog with Touch PIN Pad
+      await page.getByTestId('sidebar').getByRole('button', { name: 'App Settings' }).click()
+      const gate = page.getByTestId('admin-gate-dialog')
+      await expect(gate).toBeVisible()
+      await expect(gate.getByTestId('pin-pad')).toBeVisible()
+
+      for (const digit of ['2', '4', '6', '8']) {
+        await gate.getByRole('button', { name: digit, exact: true }).click()
+      }
+      await gate.getByRole('button', { name: 'Verify' }).click()
+
+      const reopened = page.getByRole('dialog')
+      await expect(reopened).toBeVisible()
+      await expect(reopened.getByRole('heading', { name: 'Application Settings' })).toBeVisible()
+
+      // Remove password cleanly
+      await reopened.locator('#lock-current-password').fill('2468')
+      await reopened.getByTestId('lock-clear-password-btn').click()
+      await expect(reopened.getByTestId('lock-settings-status')).toContainText('removed')
+    } finally {
+      await app.close()
       removeDirSafe(userDataDir)
     }
   })

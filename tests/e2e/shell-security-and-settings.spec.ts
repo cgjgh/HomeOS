@@ -24,7 +24,7 @@ function removeDirSafe(dir: string): void {
   fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
 }
 
-test.describe('HomeOS Phase 1 E2E', () => {
+test.describe('Shell, Security Posture & App Settings', () => {
   test('launches cleanly and renders shell without console or page errors', async () => {
     const userDataDir = createTempUserDataDir()
     const app = await launchHomeOs(userDataDir)

@@ -89,7 +89,7 @@ async function startInputTestServer(): Promise<{ server: http.Server; url: strin
   return { server, url: `http://127.0.0.1:${port}` }
 }
 
-test.describe('HomeOS Phase 4 E2E (Virtual Keyboard & Embedded Input Bridge)', () => {
+test.describe('Virtual Keyboard & Embedded Input Bridge', () => {
   test('emits standalone sandbox-safe preload bundle with zero relative chunk requires', () => {
     expect(fs.existsSync(VIEW_PRELOAD)).toBe(true)
     const content = fs.readFileSync(VIEW_PRELOAD, 'utf8')

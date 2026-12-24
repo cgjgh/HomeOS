@@ -24,7 +24,7 @@ function removeDirSafe(dir: string): void {
   fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
 }
 
-test.describe('HomeOS Phase 6 E2E (System Stats, Network & Power)', () => {
+test.describe('System Telemetry, Network, Power & Hardware Controls', () => {
   test('displays live system stats strip on Dashboard', async () => {
     const userDataDir = createTempDir()
     const app = await launchHomeOs(userDataDir)
@@ -78,6 +78,23 @@ test.describe('HomeOS Phase 6 E2E (System Stats, Network & Power)', () => {
 
       await dialog.getByRole('button', { name: 'Confirm Reboot' }).click()
       await expect(dialog.getByTestId('power-status')).toContainText('Simulated reboot')
+    } finally {
+      await app.close()
+      removeDirSafe(userDataDir)
+    }
+  })
+
+  test('opens Hardware Controls from TopBar and triggers dry-run screen blank', async () => {
+    const userDataDir = createTempDir()
+    const app = await launchHomeOs(userDataDir)
+
+    try {
+      const page = await app.firstWindow()
+      await page.getByRole('button', { name: 'Hardware controls' }).click()
+      const dialog = page.getByTestId('hardware-controls-dialog')
+      await expect(dialog).toBeVisible()
+      await dialog.getByRole('button', { name: 'Blank Screen Now' }).click()
+      await expect(dialog.getByTestId('hardware-status')).toContainText('Simulated screen blank')
     } finally {
       await app.close()
       removeDirSafe(userDataDir)

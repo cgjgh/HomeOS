@@ -24,7 +24,7 @@ function removeDirSafe(dir: string): void {
   fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
 }
 
-test.describe('HomeOS Phase 7 E2E (Auto-Updater)', () => {
+test.describe('In-App Auto-Updater', () => {
   test('reports unpackaged updater state cleanly without errors', async () => {
     const userDataDir = createTempDir()
     const app = await launchHomeOs(userDataDir)

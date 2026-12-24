@@ -1,4 +1,5 @@
 import * as fs from 'node:fs'
+import * as http from 'node:http'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication } from '@playwright/test'
@@ -24,7 +25,7 @@ function removeDirSafe(dir: string): void {
   fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
 }
 
-test.describe('HomeOS Phase 2 E2E', () => {
+test.describe('Services Catalog, Search & Health Checks', () => {
   test('renders starter catalog, sidebar pins, and filters live via search', async () => {
     const userDataDir = createTempUserDataDir()
     const app = await launchHomeOs(userDataDir)
@@ -191,6 +192,38 @@ test.describe('HomeOS Phase 2 E2E', () => {
       expect(files.some((f) => f.startsWith('services.yaml.corrupt.'))).toBe(true)
     } finally {
       await app.close()
+      removeDirSafe(userDataDir)
+    }
+  })
+
+  test('probes live local HTTP service and renders online health dot on Dashboard', async () => {
+    const server = http.createServer((_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'text/plain' })
+      res.end('ok')
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()))
+    const addr = server.address()
+    const port = typeof addr === 'object' && addr ? addr.port : 0
+
+    const userDataDir = createTempUserDataDir()
+    fs.mkdirSync(path.join(userDataDir, 'config'), { recursive: true })
+    fs.writeFileSync(
+      path.join(userDataDir, 'config', 'services.yaml'),
+      `groups:\n  - id: lab\n    name: Lab\n    icon: mdi:server\n    services:\n      - id: local-ok\n        name: Local OK\n        url: http://127.0.0.1:${port}/\n        icon: mdi:check\n        description: Health test\n        pinned: false\n`,
+      'utf8'
+    )
+
+    const app = await launchHomeOs(userDataDir)
+    try {
+      const page = await app.firstWindow()
+      const card = page.getByTestId('service-card')
+      await expect(card).toHaveCount(1)
+      await expect(card.getByTestId('service-health-dot')).toHaveAttribute('data-status', 'online', {
+        timeout: 5000
+      })
+    } finally {
+      await app.close()
+      await new Promise<void>((resolve) => server.close(() => resolve()))
       removeDirSafe(userDataDir)
     }
   })
