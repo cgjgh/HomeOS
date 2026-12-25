@@ -884,6 +884,22 @@ export class RemoteAccessManager {
       return
     }
 
+    if (method === 'POST' && pathname === '/api/v1/hardware/wake') {
+      const auth = this.requireAuth(req, 'kiosk')
+      const data = await this.facade.wakeDisplay()
+      this.audit(auth, 'wake-screen')
+      sendJson(res, 200, { ok: true, data })
+      return
+    }
+
+    if (method === 'POST' && pathname === '/api/v1/kiosk/screensaver') {
+      const auth = this.requireAuth(req, 'kiosk')
+      const data = await this.facade.startScreensaver()
+      this.audit(auth, 'start-screensaver')
+      sendJson(res, 200, { ok: true, data })
+      return
+    }
+
     if (method === 'POST' && pathname === '/api/v1/lock/lock') {
       const auth = this.requireAuth(req, 'kiosk')
       try {

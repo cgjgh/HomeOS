@@ -7,6 +7,8 @@ import { useUpdaterStore, type UpdaterStoreState } from '@/stores/useUpdaterStor
 import { useViewStore } from '@/stores/useViewStore'
 import { useWallpaperStore } from '@/stores/useWallpaperStore'
 import { useWeatherStore } from '@/stores/useWeatherStore'
+import { useDisplayPowerStore } from '@/stores/useDisplayPowerStore'
+import { DisplayPowerSection } from './DisplayPowerSection'
 import {
   Button,
   NumberStepper,
@@ -212,6 +214,8 @@ export function DevicePanel({ ctx }: PanelProps): React.JSX.Element {
           onCheckedChange={(checked) => void apply({ showCursor: checked })}
         />
       </SettingsSection>
+
+      <DisplayPowerSection ctx={ctx} />
     </>
   )
 }
@@ -406,7 +410,8 @@ export function DataPanel({ ctx }: PanelProps): React.JSX.Element {
           loadServices(),
           loadTrustedHosts(),
           loadWallpaperState(),
-          loadWeatherState()
+          loadWeatherState(),
+          useDisplayPowerStore.getState().loadState()
         ])
         const wpCount = res.data.importedWallpapers ?? 0
         ctx.setStatus({

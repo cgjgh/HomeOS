@@ -120,6 +120,11 @@ import {
   type MqttPublicState,
   type UpdateMqttConfigInput
 } from '@shared/mqttSchemas'
+import {
+  UpdateDisplayPowerConfigInputSchema,
+  type DisplayPowerPublicState,
+  type UpdateDisplayPowerConfigInput
+} from '@shared/displayPowerSchemas'
 import { createConfigBundle, parseConfigBundle } from '../config/configBundle'
 import type { ConfigStore } from '../config/configStore'
 import type { AppLogger } from '../logging/logger'
@@ -128,6 +133,7 @@ import type { TlsTrustStore } from '../security/tlsTrustStore'
 import { checkServicesHealth } from '../services/healthChecker'
 import { serializeServicesYaml, validateServicesYaml } from '../services/servicesValidator'
 import type { AutoBrightnessController } from '../system/autoBrightnessController'
+import type { DisplayPowerController } from '../system/displayPowerController'
 import type { SystemAdapter } from '../system/types'
 import type { UpdaterController } from '../updater/updaterController'
 import type { ViewManager } from '../views/viewManager'
@@ -147,6 +153,7 @@ export interface RegisterHandlersDeps {
   lockScreenController: LockScreenController
   systemAdapter: SystemAdapter
   autoBrightnessController?: Pick<AutoBrightnessController, 'setEnabled'>
+  displayPowerController: DisplayPowerController
   updaterController: UpdaterController
   wallpaperManager: WallpaperManager
   weatherManager: WeatherManager
@@ -175,6 +182,7 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
     lockScreenController,
     systemAdapter,
     autoBrightnessController,
+    displayPowerController,
     updaterController,
     wallpaperManager,
     weatherManager,
@@ -623,6 +631,7 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
         setCurrentSettings(updated)
         await autoBrightnessController?.setEnabled(false)
       }
+      displayPowerController.notifyManualBrightnessSet()
       return systemAdapter.setBrightness(input.percent)
     }
   )
@@ -631,9 +640,46 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
     ipcMain,
     IPC_CHANNELS.HARDWARE_BLANK_SCREEN,
     null,
+    async () => {
+      requireUnlocked()
+      const result = await systemAdapter.blankScreen()
+      displayPowerController.markExternalBlank()
+      return result
+    }
+  )
+
+  // --- Display Power Pipeline & Night Schedule ---
+  registerIpcHandler<void, DisplayPowerPublicState>(
+    ipcMain,
+    IPC_CHANNELS.DISPLAY_POWER_GET_STATE,
+    null,
+    () => displayPowerController.getPublicState()
+  )
+
+  registerIpcHandler<UpdateDisplayPowerConfigInput, DisplayPowerPublicState>(
+    ipcMain,
+    IPC_CHANNELS.DISPLAY_POWER_UPDATE_CONFIG,
+    UpdateDisplayPowerConfigInputSchema,
+    (input) => {
+      requireAdmin()
+      return displayPowerController.updateConfig(input)
+    }
+  )
+
+  registerIpcHandler<void, DisplayPowerPublicState>(
+    ipcMain,
+    IPC_CHANNELS.DISPLAY_POWER_WAKE,
+    null,
+    () => displayPowerController.wake()
+  )
+
+  registerIpcHandler<void, DisplayPowerPublicState>(
+    ipcMain,
+    IPC_CHANNELS.DISPLAY_POWER_START_SCREENSAVER,
+    null,
     () => {
       requireUnlocked()
-      return systemAdapter.blankScreen()
+      return displayPowerController.startScreensaver()
     }
   )
 
@@ -739,7 +785,8 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
         trustedHosts: tlsTrustStore.list(),
         wallpaperConfig: wallpaperManager.getConfig(),
         wallpaperAssets,
-        weatherConfig: weatherManager.getConfig()
+        weatherConfig: weatherManager.getConfig(),
+        displayPowerConfig: displayPowerController.getConfig()
       })
       fs.writeFileSync(targetPath, JSON.stringify(bundle, null, 2), 'utf8')
       logger.info(`Exported configuration backup to "${targetPath}"`)
@@ -805,6 +852,9 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
       }
       if (parsedBundle.weatherConfig) {
         weatherManager.replaceConfig(parsedBundle.weatherConfig)
+      }
+      if (parsedBundle.displayPowerConfig) {
+        displayPowerController.replaceConfig(parsedBundle.displayPowerConfig)
       }
       const stats = computeServicesStats(savedServices)
 

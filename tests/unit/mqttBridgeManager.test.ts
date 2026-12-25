@@ -123,6 +123,9 @@ describe('MqttBridgeManager', () => {
         blankSupported: true
       })),
       blankScreen: vi.fn(async () => ({ dryRun: true, message: 'ok' })),
+      wakeDisplay: vi.fn(async () => ({ dryRun: true, message: 'woken' })),
+      startScreensaver: vi.fn(async () => null),
+      getDisplayPowerState: vi.fn(() => null),
       lockNow: vi.fn(() => ({ isEnabled: true, hasPassword: true, isLocked: true, timeoutMs: 300000, lockOnSuspend: true, protectAdminActions: false, adminSessionTimeoutMs: 300000, adminUnlockedUntil: null, pinPadMode: false, failedAttempts: 0, lockoutUntil: null })),
       unlock: vi.fn(),
       listInterfaces: vi.fn(async () => []),
@@ -215,6 +218,15 @@ describe('MqttBridgeManager', () => {
       fakeClient.published.some((p) => p.topic === 'homeassistant/sensor/wall-pi/ambient_lux/config')
     ).toBe(true)
     expect(
+      fakeClient.published.some((p) => p.topic === 'homeassistant/sensor/wall-pi/display_stage/config')
+    ).toBe(true)
+    expect(
+      fakeClient.published.some((p) => p.topic === 'homeassistant/button/wall-pi/wake_screen/config')
+    ).toBe(true)
+    expect(
+      fakeClient.published.some((p) => p.topic === 'homeassistant/button/wall-pi/screensaver/config')
+    ).toBe(true)
+    expect(
       fakeClient.published.some((p) => p.topic === 'homeassistant/button/wall-pi/reboot/config' && p.payload === '')
     ).toBe(true)
 
@@ -223,6 +235,7 @@ describe('MqttBridgeManager', () => {
     const parsedState = JSON.parse(stateMsg!.payload)
     expect(parsedState.active_service_name).toBe('Plex')
     expect(parsedState.ambient_lux).toBe(120)
+    expect(parsedState.display_stage).toBe('active')
 
     // Test commands
     fakeClient.emit('message', 'homeos/cmd/open_service', Buffer.from('Home Assistant'))
@@ -232,6 +245,8 @@ describe('MqttBridgeManager', () => {
     fakeClient.emit('message', 'homeos/cmd/volume', Buffer.from('{"percent":60}'))
     fakeClient.emit('message', 'homeos/cmd/muted', Buffer.from('ON'))
     fakeClient.emit('message', 'homeos/cmd/blank', Buffer.from(''))
+    fakeClient.emit('message', 'homeos/cmd/wake', Buffer.from(''))
+    fakeClient.emit('message', 'homeos/cmd/screensaver', Buffer.from(''))
     fakeClient.emit('message', 'homeos/cmd/lock', Buffer.from(''))
     fakeClient.emit('message', 'homeos/cmd/notify', Buffer.from('Doorbell ringing'))
     fakeClient.emit('message', 'homeos/cmd/power', Buffer.from('reboot'))
@@ -244,6 +259,8 @@ describe('MqttBridgeManager', () => {
     expect(facade.setVolume).toHaveBeenCalledWith(60)
     expect(facade.setMuted).toHaveBeenCalledWith(true)
     expect(facade.blankScreen).toHaveBeenCalledTimes(1)
+    expect(facade.wakeDisplay).toHaveBeenCalledTimes(1)
+    expect(facade.startScreensaver).toHaveBeenCalledTimes(1)
     expect(facade.lockNow).toHaveBeenCalledTimes(1)
     expect(facade.sendToast).toHaveBeenCalledWith(
       expect.objectContaining({ title: 'Home Assistant', message: 'Doorbell ringing' })

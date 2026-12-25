@@ -5,6 +5,7 @@ import type { ServicesStats } from './servicesSchemas'
 import type { SystemStats } from './systemSchemas'
 import type { UpdaterState } from './updaterSchemas'
 import type { ViewPoolStatus, ViewState } from './viewsSchemas'
+import type { DisplayPowerPublicState } from './displayPowerSchemas'
 import { WallpaperTargetSchema } from './wallpaperSchemas'
 
 export const RemoteBindModeSchema = z.enum(['lan', 'localhost'])
@@ -190,6 +191,7 @@ export interface RemoteStatusSummary {
   stats: SystemStats | null
   updaterState: UpdaterState
   servicesStats: ServicesStats
+  displayPower?: DisplayPowerPublicState
 }
 
 export interface RemoteSessionInfo {

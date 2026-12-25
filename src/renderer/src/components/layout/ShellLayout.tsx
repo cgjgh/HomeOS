@@ -15,6 +15,7 @@ import { useViewStore } from '@/stores/useViewStore'
 import { useSystemStore } from '@/stores/useSystemStore'
 import { setLastShellTarget, useKeyboardStore } from '@/stores/useKeyboardStore'
 import { useLockStore } from '@/stores/useLockStore'
+import { useDisplayPowerStore } from '@/stores/useDisplayPowerStore'
 import { useWallpaperStore } from '@/stores/useWallpaperStore'
 import { getEffectiveWallpaperSlot, isWallpaperSlotActive } from '@shared/wallpaperSchemas'
 import { TopBar } from './TopBar'
@@ -32,6 +33,7 @@ import { WallpaperDialog } from '@/components/settings/WallpaperDialog'
 import { WeatherDialog } from '@/components/settings/WeatherDialog'
 import { VirtualKeyboard } from '@/components/keyboard/VirtualKeyboard'
 import { LockScreenOverlay } from '@/components/lock/LockScreenOverlay'
+import { AmbientScreensaverOverlay } from '@/components/screensaver/AmbientScreensaverOverlay'
 import { AdminGateDialog } from '@/components/lock/AdminGateDialog'
 import { UpdateBanner } from '@/components/updater/UpdateBanner'
 
@@ -74,6 +76,10 @@ export function ShellLayout(): React.JSX.Element {
   const fetchStats = useSystemStore((s) => s.fetchStats)
 
   const isLocked = useLockStore((s) => s.isLocked)
+  const displayStage = useDisplayPowerStore((s) => s.stage)
+  const softwareDimOpacity = useDisplayPowerStore((s) => s.softwareDimOpacity)
+  const wakeDisplay = useDisplayPowerStore((s) => s.wake)
+  const screensaverActive = displayStage === 'screensaver' || displayStage === 'blanked'
   const homescreenWallpaper = useWallpaperStore((s) => s.homescreen)
   const lockscreenWallpaper = useWallpaperStore((s) => s.lockscreen)
 
@@ -91,6 +97,7 @@ export function ShellLayout(): React.JSX.Element {
     activeDialog !== null ||
     hasPendingAdminGate ||
     isLocked ||
+    screensaverActive ||
     Boolean(activeViewState?.error) ||
     Boolean(activeViewState?.certError) ||
     Boolean(activeViewState?.crashed)
@@ -415,6 +422,20 @@ export function ShellLayout(): React.JSX.Element {
       <AdminGateDialog />
 
       {isLocked && <LockScreenOverlay />}
+      {displayStage === 'dimmed' && softwareDimOpacity > 0 && !activeServiceId && (
+        <div
+          data-testid="software-dim-overlay"
+          aria-hidden="true"
+          onPointerDown={(e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            void wakeDisplay()
+          }}
+          className="app-no-drag fixed inset-0 z-[52] cursor-pointer"
+          style={{ backgroundColor: `rgba(0, 0, 0, ${softwareDimOpacity})` }}
+        />
+      )}
+      {screensaverActive && <AmbientScreensaverOverlay />}
     </div>
   )
 }

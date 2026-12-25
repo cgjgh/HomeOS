@@ -36,6 +36,10 @@ import type {
   UpdateRemoteAccessConfigInput
 } from '@shared/remoteSchemas'
 import type { MqttPublicState, UpdateMqttConfigInput } from '@shared/mqttSchemas'
+import type {
+  DisplayPowerPublicState,
+  UpdateDisplayPowerConfigInput
+} from '@shared/displayPowerSchemas'
 
 const homeOsApi: HomeOsApi = {
   getAppInfo: () => ipcRenderer.invoke(IPC_CHANNELS.APP_GET_INFO),
@@ -130,6 +134,23 @@ const homeOsApi: HomeOsApi = {
   blankScreen: () => ipcRenderer.invoke(IPC_CHANNELS.HARDWARE_BLANK_SCREEN),
   setVolume: (percent: number) => ipcRenderer.invoke(IPC_CHANNELS.HARDWARE_SET_VOLUME, { percent }),
   setMuted: (muted: boolean) => ipcRenderer.invoke(IPC_CHANNELS.HARDWARE_SET_MUTED, { muted }),
+  getDisplayPowerState: () => ipcRenderer.invoke(IPC_CHANNELS.DISPLAY_POWER_GET_STATE),
+  updateDisplayPowerConfig: (input: UpdateDisplayPowerConfigInput) =>
+    ipcRenderer.invoke(IPC_CHANNELS.DISPLAY_POWER_UPDATE_CONFIG, input),
+  wakeDisplay: () => ipcRenderer.invoke(IPC_CHANNELS.DISPLAY_POWER_WAKE),
+  startScreensaver: () => ipcRenderer.invoke(IPC_CHANNELS.DISPLAY_POWER_START_SCREENSAVER),
+  onDisplayPowerStateChanged: (callback: (state: DisplayPowerPublicState) => void) => {
+    const listener = (
+      _event: Electron.IpcRendererEvent,
+      payload: DisplayPowerPublicState
+    ): void => {
+      callback(payload)
+    }
+    ipcRenderer.on(IPC_CHANNELS.DISPLAY_POWER_STATE_CHANGED, listener)
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.DISPLAY_POWER_STATE_CHANGED, listener)
+    }
+  },
   exportConfigBundle: (filePath?: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.CONFIG_EXPORT_BUNDLE, filePath ? { filePath } : undefined),
   importConfigBundle: (filePath?: string) =>

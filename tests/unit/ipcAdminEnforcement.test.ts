@@ -118,7 +118,8 @@ describe('IPC admin & lock enforcement', () => {
         volume: { supported: true, percent: 50, muted: false },
         blankSupported: true
       })),
-      blankScreen: vi.fn(async () => ({ supported: true, message: 'ok' })),
+      blankScreen: vi.fn(async () => ({ dryRun: true, message: 'ok' })),
+      wakeScreen: vi.fn(async () => ({ dryRun: true, message: 'ok' })),
       setVolume: vi.fn(async () => ({
         brightness: { supported: true, percent: 80 },
         ambientLight: { supported: false, lux: null },
@@ -232,6 +233,17 @@ describe('IPC admin & lock enforcement', () => {
       refreshIfConnected: vi.fn()
     }
 
+    const mockDisplayPower = {
+      getConfig: vi.fn(() => ({})),
+      replaceConfig: vi.fn(() => ({})),
+      getPublicState: vi.fn(() => ({ stage: 'active' })),
+      updateConfig: vi.fn(async () => ({ stage: 'active' })),
+      wake: vi.fn(async () => ({ stage: 'active' })),
+      startScreensaver: vi.fn(async () => ({ stage: 'screensaver' })),
+      notifyManualBrightnessSet: vi.fn(),
+      markExternalBlank: vi.fn()
+    }
+
     registerIpcHandlers({
       app: mockApp,
       ipcMain: fakeIpc.ipcMain,
@@ -240,6 +252,7 @@ describe('IPC admin & lock enforcement', () => {
       tlsTrustStore: mockTlsTrustStore as never,
       lockScreenController: controller,
       systemAdapter: mockSystemAdapter as never,
+      displayPowerController: mockDisplayPower as never,
       updaterController: mockUpdater as never,
       wallpaperManager: mockWallpaper as never,
       weatherManager: mockWeather as never,
@@ -300,6 +313,7 @@ describe('IPC admin & lock enforcement', () => {
       [IPC_CHANNELS.MQTT_GET_STATE, undefined],
       [IPC_CHANNELS.MQTT_UPDATE_CONFIG, { enabled: true, brokerUrl: 'mqtt://10.0.0.1:1883' }],
       [IPC_CHANNELS.MQTT_PUBLISH_NOW, undefined],
+      [IPC_CHANNELS.DISPLAY_POWER_UPDATE_CONFIG, { enabled: true }],
       [IPC_CHANNELS.APP_QUIT, undefined]
     ] as const) {
       const res = await fakeIpc.invoke(channel, payload)
@@ -347,6 +361,7 @@ describe('IPC admin & lock enforcement', () => {
       [IPC_CHANNELS.SETTINGS_UPDATE, { autoBrightness: false }],
       [IPC_CHANNELS.SYSTEM_GET_STATS, undefined],
       [IPC_CHANNELS.HARDWARE_SET_BRIGHTNESS, { percent: 50 }],
+      [IPC_CHANNELS.DISPLAY_POWER_START_SCREENSAVER, undefined],
       [IPC_CHANNELS.VIEWS_NAVIGATE_ACTION, { serviceId: 'plex', action: 'reload' }]
     ] as const) {
       const res = await fakeIpc.invoke(channel, payload)
@@ -354,8 +369,10 @@ describe('IPC admin & lock enforcement', () => {
       if (!res.ok) expect(res.error.code).toBe('AUTH_ERROR')
     }
 
-    // Bootstrap / lock state remains readable
+    // Bootstrap / lock state / display wake remains accessible when locked
     expect((await fakeIpc.invoke(IPC_CHANNELS.LOCK_GET_STATE)).ok).toBe(true)
+    expect((await fakeIpc.invoke(IPC_CHANNELS.DISPLAY_POWER_GET_STATE)).ok).toBe(true)
+    expect((await fakeIpc.invoke(IPC_CHANNELS.DISPLAY_POWER_WAKE)).ok).toBe(true)
     expect((await fakeIpc.invoke(IPC_CHANNELS.APP_GET_INFO)).ok).toBe(true)
   })
 })

@@ -41,6 +41,7 @@ export class AutoBrightnessController {
   private readonly onLog?: (level: 'info' | 'warn', message: string) => void
 
   private enabled = false
+  private paused = false
   private timer: ReturnType<typeof setInterval> | null = null
   private inFlight = false
   private smoothedLux: number | null = null
@@ -61,18 +62,43 @@ export class AutoBrightnessController {
     return this.enabled
   }
 
+  public isPaused(): boolean {
+    return this.paused
+  }
+
+  public setPaused(paused: boolean): void {
+    if (this.paused === paused) return
+    this.paused = paused
+    if (paused) {
+      this.stopTimer()
+      return
+    }
+    if (this.enabled) {
+      this.lastAppliedPercent = null
+      void this.tick()
+      if (this.timer === null && !this.paused && this.enabled) {
+        this.timer = setInterval(() => {
+          void this.tick()
+        }, this.pollIntervalMs)
+        this.timer.unref?.()
+      }
+    }
+  }
+
   public async setEnabled(enabled: boolean): Promise<void> {
     if (enabled) {
       this.stopTimer()
       this.smoothedLux = null
       this.lastAppliedPercent = null
       this.enabled = true
-      await this.tick()
-      if (this.enabled) {
-        this.timer = setInterval(() => {
-          void this.tick()
-        }, this.pollIntervalMs)
-        this.timer.unref?.()
+      if (!this.paused) {
+        await this.tick()
+        if (this.enabled && !this.paused) {
+          this.timer = setInterval(() => {
+            void this.tick()
+          }, this.pollIntervalMs)
+          this.timer.unref?.()
+        }
       }
       return
     }
@@ -82,7 +108,7 @@ export class AutoBrightnessController {
   }
 
   public async tick(): Promise<boolean> {
-    if (this.inFlight) return false
+    if (this.paused || this.inFlight) return false
     this.inFlight = true
     try {
       const reading = await this.readAmbientLight()

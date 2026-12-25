@@ -392,6 +392,22 @@ export class WindowsAdapter implements SystemAdapter {
     return { dryRun: false, message: 'Display blank signal sent.' }
   }
 
+  public async wakeScreen(): Promise<BlankScreenResult> {
+    if (this.dryRunPower) {
+      return {
+        dryRun: true,
+        message: 'Simulated screen wake (dry-run test mode).'
+      }
+    }
+    await this.runner('powershell.exe', [
+      '-NoProfile',
+      '-NonInteractive',
+      '-Command',
+      'Add-Type -TypeDefinition "using System; using System.Runtime.InteropServices; public class Disp { [DllImport(\\"user32.dll\\")] public static extern int SendMessage(int hWnd, int hMsg, int wParam, int lParam); }"; [Disp]::SendMessage(0xffff, 0x0112, 0xf170, -1) | Out-Null'
+    ])
+    return { dryRun: false, message: 'Display wake signal sent.' }
+  }
+
   public async setVolume(percent: number): Promise<HardwareControlsState> {
     const clamped = Math.max(0, Math.min(100, Math.round(percent)))
     if (this.dryRunPower) {

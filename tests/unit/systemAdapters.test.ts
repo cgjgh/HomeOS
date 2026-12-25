@@ -154,6 +154,21 @@ describe('LinuxAdapter', () => {
       const blankRes = await adapter.blankScreen()
       expect(blankRes.dryRun).toBe(false)
       expect(runner).toHaveBeenCalledWith('wlopm', ['--off', '*'])
+
+      const wakeRes = await adapter.wakeScreen()
+      expect(wakeRes.dryRun).toBe(false)
+      expect(runner).toHaveBeenCalledWith('wlopm', ['--on', '*'])
+
+      const dryAdapter = new LinuxAdapter({ runner: vi.fn<CommandRunner>(async () => ({ stdout: '', stderr: '' })), dryRunPower: true })
+      expect((await dryAdapter.wakeScreen()).dryRun).toBe(true)
+
+      const dpmsRunner = vi.fn<CommandRunner>(async (file) => {
+        if (file === 'wlopm') throw new Error('wlopm missing')
+        return { stdout: '', stderr: '' }
+      })
+      const dpmsAdapter = new LinuxAdapter({ runner: dpmsRunner, dryRunPower: false })
+      await dpmsAdapter.wakeScreen()
+      expect(dpmsRunner).toHaveBeenCalledWith('xset', ['dpms', 'force', 'on'])
     } finally {
       fs.rmSync(tempBacklight, { recursive: true, force: true })
     }
@@ -343,6 +358,7 @@ describe('WindowsAdapter', () => {
     expect(state.brightness.percent).toBe(40)
     expect(state.volume).toEqual({ supported: true, percent: 55, muted: true })
     expect((await dryAdapter.blankScreen()).dryRun).toBe(true)
+    expect((await dryAdapter.wakeScreen()).dryRun).toBe(true)
     expect(runner).not.toHaveBeenCalled()
   })
 
@@ -372,8 +388,12 @@ describe('WindowsAdapter', () => {
 
     await liveAdapter.setVolume(40)
     await liveAdapter.setMuted(false)
+    await liveAdapter.wakeScreen()
     expect(
       runner.mock.calls.some((call) => call[0] === 'powershell.exe' && call[1].includes('-EncodedCommand'))
+    ).toBe(true)
+    expect(
+      runner.mock.calls.some((call) => call[0] === 'powershell.exe' && call[1].some((a) => a.includes('0xf170, -1')))
     ).toBe(true)
 
     const failingRunner = vi.fn<CommandRunner>(async () => {

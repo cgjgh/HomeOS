@@ -36,6 +36,10 @@ import {
 import type { RemoteAccessPublicState } from '@shared/remoteSchemas'
 import type { MqttPublicState } from '@shared/mqttSchemas'
 import {
+  DEFAULT_DISPLAY_POWER_CONFIG,
+  type DisplayPowerPublicState
+} from '@shared/displayPowerSchemas'
+import {
   normalizeHostKey,
   type TrustedHostEntry,
   type ViewPoolStatus,
@@ -218,6 +222,14 @@ export function createMockHomeOsApi(
     lastConnectedAt: null,
     lastPublishedAt: null,
     deviceId: 'mock-host'
+  }
+  let displayPowerState: DisplayPowerPublicState = {
+    ...DEFAULT_DISPLAY_POWER_CONFIG,
+    stage: 'active',
+    inNightSchedule: false,
+    nightWakeOverride: false,
+    softwareDimOpacity: 0,
+    restoreBrightnessPercent: null
   }
   const mockWeatherSearchResults: WeatherLocation[] = [
     {
@@ -650,6 +662,28 @@ export function createMockHomeOsApi(
       hardwareState = { ...hardwareState, volume: { ...hardwareState.volume, muted } }
       return { ok: true as const, data: structuredClone(hardwareState) }
     }),
+    getDisplayPowerState: vi.fn(async () => ({
+      ok: true as const,
+      data: structuredClone(displayPowerState)
+    })),
+    updateDisplayPowerConfig: vi.fn(async (input) => {
+      displayPowerState = { ...displayPowerState, ...input }
+      return { ok: true as const, data: structuredClone(displayPowerState) }
+    }),
+    wakeDisplay: vi.fn(async () => {
+      displayPowerState = {
+        ...displayPowerState,
+        stage: 'active',
+        softwareDimOpacity: 0,
+        nightWakeOverride: displayPowerState.inNightSchedule
+      }
+      return { ok: true as const, data: structuredClone(displayPowerState) }
+    }),
+    startScreensaver: vi.fn(async () => {
+      displayPowerState = { ...displayPowerState, stage: 'screensaver', softwareDimOpacity: 0 }
+      return { ok: true as const, data: structuredClone(displayPowerState) }
+    }),
+    onDisplayPowerStateChanged: vi.fn(() => () => undefined),
     exportConfigBundle: vi.fn(async (filePath) => ({
       ok: true as const,
       data: { canceled: false, filePath: filePath ?? 'C:\\mock\\homeos-backup.json' }

@@ -12,6 +12,7 @@ import { createLockScreenController } from './security/lockScreenController'
 import { createTlsTrustStore } from './security/tlsTrustStore'
 import { createServicesStore } from './services/servicesStore'
 import { AutoBrightnessController } from './system/autoBrightnessController'
+import { DisplayPowerController } from './system/displayPowerController'
 import { createSystemAdapter } from './system/createSystemAdapter'
 import {
   applyRuntimeProfileSwitches,
@@ -101,6 +102,25 @@ const autoBrightnessController = new AutoBrightnessController({
     logger[level](message)
   }
 })
+
+const displayPowerController = new DisplayPowerController({
+  userDataDir: app.getPath('userData'),
+  systemAdapter,
+  autoBrightnessController,
+  getSystemIdleTimeSeconds: () => powerMonitor.getSystemIdleTime(),
+  useSystemIdleTime: !isTestMode,
+  shouldBackup: () => currentSettings.backupOnSave,
+  onStateChanged: (state) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send(IPC_CHANNELS.DISPLAY_POWER_STATE_CHANGED, state)
+    }
+    mqttBridgeManagerRef?.refreshIfConnected(false)
+  },
+  onLog: (level, message) => {
+    logger[level](message)
+  }
+})
+displayPowerController.load()
 
 const updaterController = new UpdaterController({
   currentVersion: app.getVersion(),
@@ -194,6 +214,7 @@ const remoteFacade = createKioskControlFacade({
   lockScreenController,
   systemAdapter,
   autoBrightnessController,
+  displayPowerController,
   updaterController,
   wallpaperManager,
   weatherManager,
@@ -314,6 +335,7 @@ if (!gotSingleInstanceLock) {
 
     ipcMain.on(IPC_CHANNELS.LOCK_REPORT_ACTIVITY, () => {
       lockScreenController.reportActivity()
+      displayPowerController.reportActivity()
     })
 
     powerMonitor.on('suspend', () => {
@@ -329,6 +351,7 @@ if (!gotSingleInstanceLock) {
       lockScreenController,
       systemAdapter,
       autoBrightnessController,
+      displayPowerController,
       updaterController,
       wallpaperManager,
       weatherManager,
@@ -378,6 +401,7 @@ if (!gotSingleInstanceLock) {
       wallpaperManager.dispose()
       weatherManager.dispose()
       autoBrightnessController.dispose()
+      displayPowerController.dispose()
       void remoteAccessManager.dispose()
       mqttBridgeManager.dispose()
       mainWindow = null

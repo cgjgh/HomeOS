@@ -94,6 +94,7 @@ test.describe('Shell, Security Posture & App Settings', () => {
         'forceReload',
         'getAppInfo',
         'getDiagnosticsReport',
+        'getDisplayPowerState',
         'getFullscreen',
         'getHardwareState',
         'getLockState',
@@ -119,6 +120,7 @@ test.describe('Shell, Security Posture & App Settings', () => {
         'lockNow',
         'minimizeWindow',
         'navigateView',
+        'onDisplayPowerStateChanged',
         'onFullscreenChanged',
         'onLockStateChanged',
         'onMqttStateChanged',
@@ -159,10 +161,12 @@ test.describe('Shell, Security Posture & App Settings', () => {
         'setVolume',
         'showView',
         'startRemotePairing',
+        'startScreensaver',
         'toggleFullscreen',
         'toggleMaximizeWindow',
         'trustTlsHost',
         'unlock',
+        'updateDisplayPowerConfig',
         'updateLockSettings',
         'updateMqttConfig',
         'updateRemoteAccessConfig',
@@ -170,7 +174,8 @@ test.describe('Shell, Security Posture & App Settings', () => {
         'updateWallpaperSlot',
         'updateWeatherConfig',
         'validateServicesYaml',
-        'verifyLockPassword'
+        'verifyLockPassword',
+        'wakeDisplay'
       ])
     } finally {
       await app.close()
@@ -303,5 +308,40 @@ test.describe('Shell, Security Posture & App Settings', () => {
       await app.close()
       removeDirSafe(userDataDir)
     }
+  })
+
+  test('persists display power pipeline settings and previews/wakes ambient screensaver', async () => {
+    const userDataDir = createTempUserDataDir()
+    const app1 = await launchHomeOs(userDataDir)
+    try {
+      const page = await app1.firstWindow()
+      await page.getByTestId('sidebar').getByRole('button', { name: 'Settings' }).click()
+      await page.getByRole('tab', { name: 'Device' }).click()
+
+      await expect(page.getByRole('heading', { name: 'Idle Power Pipeline' })).toBeVisible()
+      await page.getByLabel('Enable Idle Power Pipeline').click()
+      await page.getByLabel('Enable Night Schedule').click()
+      await page.getByRole('button', { name: 'Minimal' }).click()
+
+      await page.getByTestId('preview-screensaver-btn').click()
+      const overlay = page.getByTestId('ambient-screensaver-overlay')
+      await expect(overlay).toBeVisible()
+      await expect(overlay).toHaveAttribute('data-stage', 'screensaver')
+      await expect(overlay).toHaveAttribute('data-mode', 'minimal')
+
+      await overlay.click()
+      await expect(overlay).toBeHidden()
+    } finally {
+      await app1.close()
+    }
+
+    const dpPath = path.join(userDataDir, 'config', 'display-power.json')
+    expect(fs.existsSync(dpPath)).toBe(true)
+    const diskDp = JSON.parse(fs.readFileSync(dpPath, 'utf8'))
+    expect(diskDp.enabled).toBe(true)
+    expect(diskDp.nightScheduleEnabled).toBe(true)
+    expect(diskDp.screensaverMode).toBe('minimal')
+
+    removeDirSafe(userDataDir)
   })
 })

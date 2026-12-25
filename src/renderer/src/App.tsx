@@ -10,6 +10,7 @@ import { useWallpaperStore } from '@/stores/useWallpaperStore'
 import { useWeatherStore } from '@/stores/useWeatherStore'
 import { useRemoteAccessStore } from '@/stores/useRemoteAccessStore'
 import { useMqttStore } from '@/stores/useMqttStore'
+import { useDisplayPowerStore } from '@/stores/useDisplayPowerStore'
 import { ShellLayout } from '@/components/layout/ShellLayout'
 
 export function App(): React.JSX.Element {
@@ -36,6 +37,8 @@ export function App(): React.JSX.Element {
   const applyWeatherStateEvent = useWeatherStore((s) => s.applyStateEvent)
   const applyRemoteStateEvent = useRemoteAccessStore((s) => s.applyStateEvent)
   const applyMqttStateEvent = useMqttStore((s) => s.applyStateEvent)
+  const loadDisplayPowerState = useDisplayPowerStore((s) => s.loadState)
+  const applyDisplayPowerStateEvent = useDisplayPowerStore((s) => s.applyStateEvent)
   const pushRemoteToast = useAppStore((s) => s.pushRemoteToast)
   const dismissRemoteToast = useAppStore((s) => s.dismissRemoteToast)
   const setZenMode = useAppStore((s) => s.setZenMode)
@@ -49,6 +52,7 @@ export function App(): React.JSX.Element {
     void loadUpdaterState()
     void loadWallpaperState()
     void loadWeatherState()
+    void loadDisplayPowerState()
 
     const unsubFullscreen = window.homeos?.onFullscreenChanged((isFullscreen) => {
       setFullscreen(isFullscreen)
@@ -92,6 +96,9 @@ export function App(): React.JSX.Element {
     const unsubMqttState = window.homeos?.onMqttStateChanged?.((state) => {
       applyMqttStateEvent(state)
     })
+    const unsubDisplayPowerState = window.homeos?.onDisplayPowerStateChanged?.((state) => {
+      applyDisplayPowerStateEvent(state)
+    })
     const unsubRemoteNavigate = window.homeos?.onRemoteNavigate?.((evt) => {
       selectService(evt.serviceId)
       if (evt.serviceId === null) {
@@ -122,6 +129,7 @@ export function App(): React.JSX.Element {
       if (evt.scope === 'all') {
         void loadWallpaperState()
         void loadWeatherState()
+        void loadDisplayPowerState()
       }
     })
 
@@ -141,6 +149,7 @@ export function App(): React.JSX.Element {
       unsubWeatherState?.()
       unsubRemoteState?.()
       unsubMqttState?.()
+      unsubDisplayPowerState?.()
       unsubRemoteNavigate?.()
       unsubRemoteToast?.()
       unsubRemoteData?.()
@@ -154,6 +163,7 @@ export function App(): React.JSX.Element {
     loadUpdaterState,
     loadWallpaperState,
     loadWeatherState,
+    loadDisplayPowerState,
     setFullscreen,
     setMaximized,
     applyViewStateEvent,
@@ -163,6 +173,7 @@ export function App(): React.JSX.Element {
     applyWeatherStateEvent,
     applyRemoteStateEvent,
     applyMqttStateEvent,
+    applyDisplayPowerStateEvent,
     pushRemoteToast,
     dismissRemoteToast,
     selectService,

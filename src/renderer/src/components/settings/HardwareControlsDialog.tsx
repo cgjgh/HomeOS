@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Icon } from '@iconify/react'
 import type { HardwareControlsState } from '@shared/systemSchemas'
 import { useAppStore } from '@/stores/useAppStore'
+import { useDisplayPowerStore } from '@/stores/useDisplayPowerStore'
 import {
   Button,
   RangeSlider,
@@ -23,6 +24,8 @@ export function HardwareControlsDialog(): React.JSX.Element {
   const activeDialog = useAppStore((s) => s.activeDialog)
   const autoBrightness = useAppStore((s) => s.settings.autoBrightness)
   const updateSettings = useAppStore((s) => s.updateSettings)
+  const closeAllDialogs = useAppStore((s) => s.closeAllDialogs)
+  const startScreensaver = useDisplayPowerStore((s) => s.startScreensaver)
   const open = activeDialog === 'hardware-controls'
 
   const [state, setState] = useState<HardwareControlsState>(DEFAULT_STATE)
@@ -162,15 +165,25 @@ export function HardwareControlsDialog(): React.JSX.Element {
             onCheckedChange={(checked) => void handleAutoBrightnessToggle(checked)}
           />
         )}
-        <Button
-          icon="lucide:monitor-off"
-          loading={blanking}
-          disabled={!state.blankSupported}
-          onClick={() => void handleBlankScreen()}
-          className="self-start"
-        >
-          Blank Screen Now
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            icon="lucide:sparkles"
+            onClick={() => {
+              closeAllDialogs()
+              void startScreensaver()
+            }}
+          >
+            Start Screensaver
+          </Button>
+          <Button
+            icon="lucide:monitor-off"
+            loading={blanking}
+            disabled={!state.blankSupported}
+            onClick={() => void handleBlankScreen()}
+          >
+            Blank Screen Now
+          </Button>
+        </div>
       </SettingsSection>
 
       <SettingsSection title="Audio">

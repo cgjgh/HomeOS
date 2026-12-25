@@ -41,6 +41,7 @@ export interface SystemAdapter {
   readAmbientLight(): Promise<AmbientLightState>
   setBrightness(percent: number): Promise<HardwareControlsState>
   blankScreen(): Promise<BlankScreenResult>
+  wakeScreen(): Promise<BlankScreenResult>
   setVolume(percent: number): Promise<HardwareControlsState>
   setMuted(muted: boolean): Promise<HardwareControlsState>
 }

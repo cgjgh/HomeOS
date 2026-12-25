@@ -53,6 +53,9 @@ class UnsupportedSystemAdapter implements SystemAdapter {
   public async blankScreen(): Promise<BlankScreenResult> {
     throw new Error(`Screen blanking is not supported on platform "${process.platform}".`)
   }
+  public async wakeScreen(): Promise<BlankScreenResult> {
+    throw new Error(`Screen wake is not supported on platform "${process.platform}".`)
+  }
   public async setVolume(): Promise<HardwareControlsState> {
     return this.getHardwareState()
   }

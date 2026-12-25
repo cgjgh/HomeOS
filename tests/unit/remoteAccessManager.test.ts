@@ -131,6 +131,9 @@ describe('RemoteAccessManager', () => {
         blankSupported: true
       })),
       blankScreen: vi.fn(async () => ({ dryRun: true, message: 'ok' })),
+      wakeDisplay: vi.fn(async () => ({ dryRun: true, message: 'woken' })),
+      startScreensaver: vi.fn(async () => null),
+      getDisplayPowerState: vi.fn(() => null),
       lockNow: vi.fn(() => lockController.lockNow()),
       unlock: vi.fn((pw: string) => lockController.unlock(pw)),
       listInterfaces: vi.fn(async () => []),
@@ -285,6 +288,22 @@ describe('RemoteAccessManager', () => {
       body: JSON.stringify({ serviceId: 'plex' })
     })
     expect(openOk.status).toBe(200)
+
+    const wakeOk = await requestHttps(port, ca, {
+      method: 'POST',
+      path: '/api/v1/hardware/wake',
+      headers: { Authorization: `Bearer ${kioskToken}` }
+    })
+    expect(wakeOk.status).toBe(200)
+    expect(facade.wakeDisplay).toHaveBeenCalledTimes(1)
+
+    const ssOk = await requestHttps(port, ca, {
+      method: 'POST',
+      path: '/api/v1/kiosk/screensaver',
+      headers: { Authorization: `Bearer ${kioskToken}` }
+    })
+    expect(ssOk.status).toBe(200)
+    expect(facade.startScreensaver).toHaveBeenCalledTimes(1)
 
     const kioskAdminDenied = await requestHttps(port, ca, {
       method: 'POST',

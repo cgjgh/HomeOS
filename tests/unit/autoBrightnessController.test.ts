@@ -117,4 +117,31 @@ describe('AutoBrightnessController', () => {
     expect(onLog).toHaveBeenCalledWith('warn', expect.stringContaining('sensor busy'))
     failing.dispose()
   })
+
+  it('pauses polling while paused and resumes cleanly', async () => {
+    let currentLux = 100
+    const applyBrightness = vi.fn<(percent: number) => Promise<void>>(async () => undefined)
+    const controller = new AutoBrightnessController({
+      readAmbientLight: async () => ({ supported: true, lux: currentLux }),
+      applyBrightness,
+      pollIntervalMs: 1000,
+      hysteresisPercent: 5
+    })
+
+    await controller.setEnabled(true)
+    expect(applyBrightness).toHaveBeenCalledTimes(1)
+
+    controller.setPaused(true)
+    expect(controller.isPaused()).toBe(true)
+    currentLux = 1000
+    expect(await controller.tick()).toBe(false)
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(applyBrightness).toHaveBeenCalledTimes(1)
+
+    controller.setPaused(false)
+    expect(controller.isPaused()).toBe(false)
+    await Promise.resolve()
+    expect(applyBrightness).toHaveBeenCalledTimes(2)
+    controller.dispose()
+  })
 })

@@ -180,6 +180,22 @@ export class LinuxAdapter implements SystemAdapter {
     }
   }
 
+  public async wakeScreen(): Promise<BlankScreenResult> {
+    if (this.dryRunPower) {
+      return {
+        dryRun: true,
+        message: 'Simulated screen wake (dry-run test mode).'
+      }
+    }
+    try {
+      await this.runner('wlopm', ['--on', '*'])
+      return { dryRun: false, message: 'Display woken via wlopm.' }
+    } catch {
+      await this.runner('xset', ['dpms', 'force', 'on'])
+      return { dryRun: false, message: 'Display woken via DPMS.' }
+    }
+  }
+
   public async setVolume(percent: number): Promise<HardwareControlsState> {
     const clamped = Math.max(0, Math.min(100, Math.round(percent)))
     if (!this.dryRunPower) {

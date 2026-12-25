@@ -277,6 +277,8 @@ export class MqttBridgeManager {
         ambient_lux: hardware.ambientLight.supported ? hardware.ambientLight.lux : null,
         volume: hardware.volume.percent,
         muted: hardware.volume.muted,
+        display_stage: summary.displayPower?.stage ?? 'active',
+        night_schedule_active: summary.displayPower?.inNightSchedule ?? false,
         version: summary.appInfo.version,
         timestamp: new Date(this.now()).toISOString()
       }
@@ -537,6 +539,14 @@ export class MqttBridgeManager {
       value_template: '{{ value_json.services_online }}',
       icon: 'mdi:check-network'
     })
+    publish('sensor', 'display_stage', {
+      ...common,
+      name: 'Display Stage',
+      unique_id: `homeos_${id}_display_stage`,
+      state_topic: `${base}/state`,
+      value_template: '{{ value_json.display_stage }}',
+      icon: 'mdi:monitor-eye'
+    })
     if (hardware.ambientLight.supported) {
       publish('sensor', 'ambient_lux', {
         ...common,
@@ -629,6 +639,20 @@ export class MqttBridgeManager {
       unique_id: `homeos_${id}_blank_screen`,
       command_topic: `${base}/cmd/blank`,
       icon: 'mdi:monitor-off'
+    })
+    publish('button', 'wake_screen', {
+      ...common,
+      name: 'Wake Screen',
+      unique_id: `homeos_${id}_wake_screen`,
+      command_topic: `${base}/cmd/wake`,
+      icon: 'mdi:monitor-shimmer'
+    })
+    publish('button', 'screensaver', {
+      ...common,
+      name: 'Start Screensaver',
+      unique_id: `homeos_${id}_screensaver`,
+      command_topic: `${base}/cmd/screensaver`,
+      icon: 'mdi:weather-night'
     })
     publish('button', 'lock', {
       ...common,
@@ -750,6 +774,19 @@ export class MqttBridgeManager {
         case 'blank':
           await this.facade.blankScreen()
           this.onLog?.('info', '[mqtt] cmd/blank')
+          await this.publishStateNow()
+          return
+
+        case 'wake':
+          await this.facade.wakeDisplay()
+          this.onLog?.('info', '[mqtt] cmd/wake')
+          await this.publishStateNow()
+          return
+
+        case 'screensaver':
+          await this.facade.startScreensaver()
+          this.onLog?.('info', '[mqtt] cmd/screensaver')
+          await this.publishStateNow()
           return
 
         case 'lock':

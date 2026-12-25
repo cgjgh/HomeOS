@@ -45,7 +45,9 @@ import type { TlsTrustStore } from '../security/tlsTrustStore'
 import { checkServicesHealth } from '../services/healthChecker'
 import { serializeServicesYaml, validateServicesYaml } from '../services/servicesValidator'
 import type { AutoBrightnessController } from '../system/autoBrightnessController'
+import type { DisplayPowerController } from '../system/displayPowerController'
 import type { SystemAdapter } from '../system/types'
+import type { DisplayPowerPublicState } from '@shared/displayPowerSchemas'
 import type { UpdaterController } from '../updater/updaterController'
 import type { ViewManager } from '../views/viewManager'
 import type { WallpaperManager } from '../wallpaper/wallpaperManager'
@@ -60,6 +62,7 @@ export interface KioskControlFacadeDeps {
   lockScreenController: LockScreenController
   systemAdapter: SystemAdapter
   autoBrightnessController?: Pick<AutoBrightnessController, 'setEnabled'>
+  displayPowerController?: DisplayPowerController
   updaterController: UpdaterController
   wallpaperManager: WallpaperManager
   weatherManager: WeatherManager
@@ -105,6 +108,9 @@ export interface KioskControlFacade {
   setVolume(percent: number): Promise<HardwareControlsState>
   setMuted(muted: boolean): Promise<HardwareControlsState>
   blankScreen(): Promise<BlankScreenResult>
+  wakeDisplay(): Promise<BlankScreenResult>
+  startScreensaver(): Promise<DisplayPowerPublicState | null>
+  getDisplayPowerState(): DisplayPowerPublicState | null
   lockNow(): ReturnType<LockScreenController['lockNow']>
   unlock(password: string): UnlockResult
   listInterfaces(): Promise<NetworkInterfaceInfo[]>
@@ -142,6 +148,7 @@ export function createKioskControlFacade(deps: KioskControlFacadeDeps): KioskCon
     lockScreenController,
     systemAdapter,
     autoBrightnessController,
+    displayPowerController,
     updaterController,
     wallpaperManager,
     weatherManager,
@@ -197,7 +204,8 @@ export function createKioskControlFacade(deps: KioskControlFacadeDeps): KioskCon
         activeViewState,
         stats,
         updaterState: updaterController.getState(),
-        servicesStats: computeServicesStats(loadedServices.data)
+        servicesStats: computeServicesStats(loadedServices.data),
+        ...(displayPowerController ? { displayPower: displayPowerController.getPublicState() } : {})
       }
     },
 
@@ -315,6 +323,7 @@ export function createKioskControlFacade(deps: KioskControlFacadeDeps): KioskCon
         await autoBrightnessController?.setEnabled(false)
         onRemoteDataChanged?.({ scope: 'settings' })
       }
+      displayPowerController?.notifyManualBrightnessSet()
       return systemAdapter.setBrightness(percent)
     },
 
@@ -322,7 +331,26 @@ export function createKioskControlFacade(deps: KioskControlFacadeDeps): KioskCon
 
     setMuted: (muted) => systemAdapter.setMuted(muted),
 
-    blankScreen: () => systemAdapter.blankScreen(),
+    blankScreen: async () => {
+      const result = await systemAdapter.blankScreen()
+      displayPowerController?.markExternalBlank()
+      return result
+    },
+
+    wakeDisplay: async () => {
+      if (displayPowerController) {
+        await displayPowerController.wake()
+        return { dryRun: false, message: 'Display woken.' }
+      }
+      return systemAdapter.wakeScreen()
+    },
+
+    startScreensaver: async () => {
+      if (!displayPowerController) return null
+      return displayPowerController.startScreensaver()
+    },
+
+    getDisplayPowerState: () => displayPowerController?.getPublicState() ?? null,
 
     lockNow: () => lockScreenController.lockNow(),
 
@@ -390,7 +418,8 @@ export function createKioskControlFacade(deps: KioskControlFacadeDeps): KioskCon
         trustedHosts: tlsTrustStore.list(),
         wallpaperConfig: wallpaperManager.getConfig(),
         wallpaperAssets: wallpaperManager.exportLocalAssets(),
-        weatherConfig: weatherManager.getConfig()
+        weatherConfig: weatherManager.getConfig(),
+        ...(displayPowerController ? { displayPowerConfig: displayPowerController.getConfig() } : {})
       })
       return JSON.stringify(bundle, null, 2)
     },
@@ -431,6 +460,9 @@ export function createKioskControlFacade(deps: KioskControlFacadeDeps): KioskCon
       }
       if (parsedBundle.weatherConfig) {
         weatherManager.replaceConfig(parsedBundle.weatherConfig)
+      }
+      if (parsedBundle.displayPowerConfig && displayPowerController) {
+        displayPowerController.replaceConfig(parsedBundle.displayPowerConfig)
       }
       const stats = computeServicesStats(savedServices)
       onRemoteDataChanged?.({ scope: 'all' })

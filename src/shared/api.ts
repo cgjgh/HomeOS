@@ -68,6 +68,10 @@ import type {
   UpdateRemoteAccessConfigInput
 } from './remoteSchemas'
 import type { MqttPublicState, UpdateMqttConfigInput } from './mqttSchemas'
+import type {
+  DisplayPowerPublicState,
+  UpdateDisplayPowerConfigInput
+} from './displayPowerSchemas'
 
 export interface HomeOsApi {
   getAppInfo: () => Promise<IpcResult<AppInfo>>
@@ -117,6 +121,13 @@ export interface HomeOsApi {
   blankScreen: () => Promise<IpcResult<BlankScreenResult>>
   setVolume: (percent: number) => Promise<IpcResult<HardwareControlsState>>
   setMuted: (muted: boolean) => Promise<IpcResult<HardwareControlsState>>
+  getDisplayPowerState: () => Promise<IpcResult<DisplayPowerPublicState>>
+  updateDisplayPowerConfig: (
+    input: UpdateDisplayPowerConfigInput
+  ) => Promise<IpcResult<DisplayPowerPublicState>>
+  wakeDisplay: () => Promise<IpcResult<DisplayPowerPublicState>>
+  startScreensaver: () => Promise<IpcResult<DisplayPowerPublicState>>
+  onDisplayPowerStateChanged: (callback: (state: DisplayPowerPublicState) => void) => () => void
   exportConfigBundle: (filePath?: string) => Promise<IpcResult<ConfigBundleExportResult>>
   importConfigBundle: (filePath?: string) => Promise<IpcResult<ConfigBundleImportResult>>
   getDiagnosticsReport: () => Promise<IpcResult<DiagnosticsReport>>
