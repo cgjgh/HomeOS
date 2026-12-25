@@ -729,6 +729,14 @@ export function createMockHomeOsApi(
           ...wallpaperState[target],
           ...(input.mode !== undefined ? { mode: input.mode } : {}),
           ...(input.presetId !== undefined ? { presetId: input.presetId } : {}),
+          ...(input.gradient !== undefined
+            ? {
+                gradient: {
+                  ...input.gradient,
+                  colors: [...input.gradient.colors]
+                }
+              }
+            : {}),
           ...(input.localId !== undefined ? { localId: input.localId } : {}),
           ...(input.onlineProvider !== undefined ? { onlineProvider: input.onlineProvider } : {}),
           ...(input.customUrl !== undefined ? { customUrl: input.customUrl.trim() } : {}),
@@ -736,6 +744,7 @@ export function createMockHomeOsApi(
           ...(input.fit !== undefined ? { fit: input.fit } : {}),
           ...(input.overlayOpacity !== undefined ? { overlayOpacity: input.overlayOpacity } : {}),
           ...(input.blurPx !== undefined ? { blurPx: input.blurPx } : {}),
+          ...(input.vignette !== undefined ? { vignette: input.vignette } : {}),
           ...(target === 'lockscreen' && input.sameAsHomescreen !== undefined
             ? { sameAsHomescreen: input.sameAsHomescreen }
             : {})

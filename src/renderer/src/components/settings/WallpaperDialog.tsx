@@ -1,18 +1,28 @@
 import { useEffect, useState } from 'react'
 import { Icon } from '@iconify/react'
-import { WALLPAPER_PRESETS } from '@shared/wallpaperPresets'
+import {
+  buildGradientBackground,
+  getWallpaperPreset,
+  GRADIENT_PALETTE_PRESETS,
+  WALLPAPER_PRESET_CATEGORIES,
+  WALLPAPER_PRESETS,
+  type WallpaperPreset,
+  type WallpaperPresetCategory
+} from '@shared/wallpaperPresets'
 import {
   getEffectiveWallpaperSlot,
   validateCustomWallpaperUrl,
   type LocalWallpaperView,
   type OnlineWallpaperProvider,
   type WallpaperFit,
+  type WallpaperGradientConfig,
+  type WallpaperGradientStyle,
   type WallpaperMode,
   type WallpaperRefreshInterval,
   type WallpaperTarget
 } from '@shared/wallpaperSchemas'
 import { cn } from '@/lib/cn'
-import { useAppStore } from '@/stores/useAppStore'
+import { resolveTheme, useAppStore } from '@/stores/useAppStore'
 import { useWallpaperStore } from '@/stores/useWallpaperStore'
 import { WallpaperLayer } from '@/components/layout/WallpaperLayer'
 import {
@@ -47,8 +57,15 @@ const TARGET_TABS: Array<{ id: WallpaperTarget; label: string; icon: string }> =
 const MODE_OPTIONS: SegmentOption<WallpaperMode>[] = [
   { value: 'none', label: 'None', icon: 'lucide:ban' },
   { value: 'preset', label: 'Presets', icon: 'lucide:palette' },
+  { value: 'gradient', label: 'Gradient', icon: 'lucide:blend' },
   { value: 'local', label: 'My Images', icon: 'lucide:image' },
   { value: 'online', label: 'Online', icon: 'lucide:globe' }
+]
+
+const GRADIENT_STYLE_OPTIONS: SegmentOption<WallpaperGradientStyle>[] = [
+  { value: 'mesh', label: 'Mesh' },
+  { value: 'linear', label: 'Linear' },
+  { value: 'radial', label: 'Radial' }
 ]
 
 const ONLINE_PROVIDER_OPTIONS: Array<{
@@ -60,6 +77,7 @@ const ONLINE_PROVIDER_OPTIONS: Array<{
   { value: 'bing', label: 'Bing Daily', description: 'Featured daily photography', icon: 'lucide:sunrise' },
   { value: 'picsum', label: 'Picsum Curated', description: 'Random landscape photos', icon: 'lucide:camera' },
   { value: 'wikimedia', label: 'Wikimedia POTD', description: 'Commons Picture of the Day', icon: 'lucide:landmark' },
+  { value: 'nasa', label: 'NASA Space', description: 'Hubble & Webb space imagery', icon: 'lucide:orbit' },
   { value: 'custom-url', label: 'Custom URL', description: 'Image URL or JSON feed', icon: 'lucide:link' }
 ]
 
@@ -77,6 +95,10 @@ const FIT_OPTIONS: SegmentOption<WallpaperFit>[] = [
   { value: 'fill', label: 'Fill' }
 ]
 
+const DEFAULT_EXTRA_STOPS = ['#0b132b', '#2563eb', '#38bdf8', '#c084fc'] as const
+
+type PresetFilterCategory = 'all' | WallpaperPresetCategory
+
 function formatLastUpdated(iso: string | null): string {
   if (!iso) return 'Never updated'
   const date = new Date(iso)
@@ -89,6 +111,29 @@ function formatLastUpdated(iso: string | null): string {
   })}`
 }
 
+function describeActiveSlot(slot: Slot): string {
+  if (slot.mode === 'preset') {
+    const preset = getWallpaperPreset(slot.presetId)
+    if (!preset) return 'Preset'
+    return preset.category === 'live' ? `${preset.name} · Live` : preset.name
+  }
+  if (slot.mode === 'gradient') {
+    const styleLabel =
+      slot.gradient.style === 'linear'
+        ? 'Linear'
+        : slot.gradient.style === 'radial'
+          ? 'Radial'
+          : 'Mesh'
+    return slot.gradient.animated ? `${styleLabel} Gradient · Live` : `${styleLabel} Gradient`
+  }
+  if (slot.mode === 'local') return 'Custom Image'
+  if (slot.mode === 'online') {
+    const found = ONLINE_PROVIDER_OPTIONS.find((p) => p.value === slot.onlineProvider)
+    return found ? found.label : 'Online'
+  }
+  return 'Default Surface'
+}
+
 // ---------------------------------------------------------------------------
 // Dialog
 // ---------------------------------------------------------------------------
@@ -96,6 +141,7 @@ function formatLastUpdated(iso: string | null): string {
 export function WallpaperDialog(): React.JSX.Element {
   const activeDialog = useAppStore((s) => s.activeDialog)
   const closeDialog = useAppStore((s) => s.closeDialog)
+  const themeSetting = useAppStore((s) => s.settings.theme)
 
   const homescreen = useWallpaperStore((s) => s.homescreen)
   const lockscreen = useWallpaperStore((s) => s.lockscreen)
@@ -120,6 +166,7 @@ export function WallpaperDialog(): React.JSX.Element {
   const rawSlot = activeTab === 'homescreen' ? homescreen : lockscreen
   const effectiveSlot = getEffectiveWallpaperSlot({ homescreen, lockscreen }, activeTab)
   const isMirroredLockscreen = activeTab === 'lockscreen' && lockscreen.sameAsHomescreen
+  const previewTheme = activeTab === 'homescreen' ? resolveTheme(themeSetting) : 'dark'
 
   // Reset transient UI when switching screens or (re)opening the dialog.
   useEffect(() => {
@@ -144,6 +191,10 @@ export function WallpaperDialog(): React.JSX.Element {
     if (mode === 'preset') {
       const nextPreset = rawSlot.presetId ?? WALLPAPER_PRESETS[0].id
       await updateSlot({ target: activeTab, mode: 'preset', presetId: nextPreset })
+      return
+    }
+    if (mode === 'gradient') {
+      await updateSlot({ target: activeTab, mode: 'gradient', gradient: rawSlot.gradient })
       return
     }
     if (mode === 'local') {
@@ -243,6 +294,7 @@ export function WallpaperDialog(): React.JSX.Element {
       target: other,
       mode: source.mode,
       presetId: source.presetId,
+      gradient: source.gradient,
       localId: source.localId,
       onlineProvider: source.onlineProvider,
       customUrl: source.customUrl,
@@ -250,6 +302,7 @@ export function WallpaperDialog(): React.JSX.Element {
       fit: source.fit,
       overlayOpacity: source.overlayOpacity,
       blurPx: source.blurPx,
+      vignette: source.vignette,
       ...(other === 'lockscreen' ? { sameAsHomescreen: true } : {})
     })
     if (ok) {
@@ -311,7 +364,11 @@ export function WallpaperDialog(): React.JSX.Element {
       />
 
       <TabPanel idPrefix={ID_PREFIX} tabId={activeTab} className="flex flex-col gap-6">
-        <WallpaperPreview target={activeTab} slot={effectiveSlot} />
+        <WallpaperPreview
+          target={activeTab}
+          slot={effectiveSlot}
+          effectiveTheme={previewTheme}
+        />
 
         <StatusBanner status={banner} onDismiss={dismissBanner} testId="wallpaper-status" />
 
@@ -319,7 +376,7 @@ export function WallpaperDialog(): React.JSX.Element {
           <SettingSwitchRow
             id="wallpaper-same-as-homescreen"
             label="Use Same Wallpaper as Homescreen"
-            description="Mirror the homescreen image while keeping independent dim and blur controls."
+            description="Mirror the homescreen image while keeping independent dim, blur, and vignette controls."
             checked={lockscreen.sameAsHomescreen}
             onCheckedChange={(checked) => {
               beginAction()
@@ -336,7 +393,7 @@ export function WallpaperDialog(): React.JSX.Element {
               value={rawSlot.mode}
               onChange={(mode) => void handleSelectMode(mode)}
               ariaLabel="Background source"
-              className="grid-cols-2! sm:grid-cols-4!"
+              className="grid-cols-2! sm:grid-cols-5!"
             />
 
             {rawSlot.mode === 'preset' && (
@@ -345,6 +402,16 @@ export function WallpaperDialog(): React.JSX.Element {
                 onSelect={(presetId) => {
                   beginAction()
                   void updateSlot({ target: activeTab, mode: 'preset', presetId })
+                }}
+              />
+            )}
+
+            {rawSlot.mode === 'gradient' && (
+              <GradientStudio
+                gradient={rawSlot.gradient}
+                onChange={(gradient) => {
+                  beginAction()
+                  void updateSlot({ target: activeTab, mode: 'gradient', gradient })
                 }}
               />
             )}
@@ -387,7 +454,7 @@ export function WallpaperDialog(): React.JSX.Element {
           key={activeTab}
           slot={rawSlot}
           target={activeTab}
-          showFit={!isMirroredLockscreen}
+          showFit={!isMirroredLockscreen && rawSlot.mode !== 'gradient'}
           updateSlot={updateSlot}
         />
 
@@ -413,36 +480,65 @@ export function WallpaperDialog(): React.JSX.Element {
 
 function WallpaperPreview({
   target,
-  slot
+  slot,
+  effectiveTheme
 }: {
   target: WallpaperTarget
   slot: ReturnType<typeof getEffectiveWallpaperSlot>
+  effectiveTheme: 'dark' | 'light'
 }): React.JSX.Element {
+  const isLight = effectiveTheme === 'light'
+  const surfaceClass = isLight
+    ? 'border-slate-900/12 bg-white/65 text-slate-900'
+    : 'border-white/15 bg-zinc-900/55 text-white'
+
   return (
     <div
-      className="relative h-36 w-full shrink-0 overflow-hidden rounded-2xl border"
+      className="relative h-44 w-full shrink-0 overflow-hidden rounded-2xl border shadow-inner"
       style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-app)' }}
     >
-      <WallpaperLayer slot={slot} effectiveTheme="dark" testId="wallpaper-preview" showAttribution />
+      <WallpaperLayer
+        slot={slot}
+        effectiveTheme={effectiveTheme}
+        testId="wallpaper-preview"
+        showAttribution
+      />
+
       {target === 'homescreen' ? (
-        <div className="relative z-10 flex h-full flex-col justify-between p-3" aria-hidden>
-          <div className="flex items-center justify-between rounded-lg bg-zinc-900/55 px-3 py-1.5 text-[11px] font-medium text-white backdrop-blur-md">
-            <span>HomeOS</span>
-            <span>Dashboard Preview</span>
+        <div className="relative z-10 flex h-full flex-col justify-between p-3.5" aria-hidden>
+          <div
+            className={cn(
+              'flex items-center justify-between rounded-xl border px-3 py-1.5 text-[11px] font-medium backdrop-blur-md',
+              surfaceClass
+            )}
+          >
+            <span className="flex items-center gap-1.5 font-semibold">
+              <span
+                className="h-2 w-2 rounded-full"
+                style={{ backgroundColor: 'var(--accent)' }}
+              />
+              HomeOS
+            </span>
+            <span className={isLight ? 'text-slate-600' : 'text-zinc-200/80'}>
+              {describeActiveSlot(slot)}
+            </span>
           </div>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-3 gap-2.5">
             {[0, 1, 2].map((i) => (
-              <div key={i} className="h-12 rounded-xl border border-white/15 bg-zinc-900/55 backdrop-blur-md" />
+              <div
+                key={i}
+                className={cn('h-14 rounded-xl border backdrop-blur-md', surfaceClass)}
+              />
             ))}
           </div>
         </div>
       ) : (
-        <div className="relative z-10 flex h-full items-center justify-center" aria-hidden>
-          <div className="flex flex-col items-center rounded-2xl border border-white/15 bg-zinc-900/60 px-6 py-3 text-white backdrop-blur-md">
-            <div className="text-2xl font-bold tabular-nums">09:41</div>
-            <div className="mt-0.5 flex items-center gap-1 text-[11px] text-zinc-200/80">
+        <div className="relative z-10 flex h-full items-center justify-center p-3" aria-hidden>
+          <div className="flex flex-col items-center rounded-2xl border border-white/15 bg-zinc-900/60 px-7 py-3.5 text-white shadow-lg backdrop-blur-md">
+            <div className="text-3xl font-bold tracking-tight tabular-nums">09:41</div>
+            <div className="mt-1 flex items-center gap-1.5 text-[11px] text-zinc-200/85">
               <Icon icon="lucide:lock" className="h-3 w-3" />
-              Lockscreen Preview
+              <span>{describeActiveSlot(slot)}</span>
             </div>
           </div>
         </div>
@@ -463,10 +559,13 @@ function SelectedCheck(): React.JSX.Element {
   )
 }
 
-function tileClass(selected: boolean): string {
+function tileClass(selected: boolean, heightClass = 'h-24'): string {
   return cn(
-    'relative h-24 cursor-pointer overflow-hidden rounded-xl border text-left transition-all',
-    selected ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]' : 'border-[var(--border-subtle)] hover:border-[var(--accent)]'
+    'relative cursor-pointer overflow-hidden rounded-xl border text-left transition-all',
+    heightClass,
+    selected
+      ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]'
+      : 'border-[var(--border-subtle)] hover:border-[var(--accent)]'
   )
 }
 
@@ -477,26 +576,330 @@ function PresetGrid({
   selectedId: string | null
   onSelect: (id: string) => void
 }): React.JSX.Element {
+  const [category, setCategory] = useState<PresetFilterCategory>('all')
+
+  const filtered: readonly WallpaperPreset[] =
+    category === 'all'
+      ? WALLPAPER_PRESETS
+      : WALLPAPER_PRESETS.filter((preset) => preset.category === category)
+
+  const handleShuffle = (): void => {
+    const pool = filtered.length > 1 ? filtered.filter((p) => p.id !== selectedId) : filtered
+    const pick = pool[Math.floor(Math.random() * pool.length)]
+    if (pick) onSelect(pick.id)
+  }
+
   return (
-    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3" data-testid="wallpaper-presets-grid">
-      {WALLPAPER_PRESETS.map((preset) => {
-        const selected = selectedId === preset.id
-        return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div
+          className="no-scrollbar flex flex-1 flex-wrap items-center gap-1.5"
+          role="group"
+          aria-label="Preset category filter"
+        >
           <button
-            key={preset.id}
             type="button"
-            aria-pressed={selected}
-            onClick={() => onSelect(preset.id)}
-            className={tileClass(selected)}
+            aria-pressed={category === 'all'}
+            onClick={() => setCategory('all')}
+            className={cn(
+              'flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors',
+              category === 'all'
+                ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)]'
+            )}
           >
-            <div className="absolute inset-0 bg-cover bg-center" style={{ backgroundImage: preset.backgroundImage }} />
-            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 to-transparent px-2.5 py-2">
-              <div className="truncate text-xs font-semibold text-white">{preset.name}</div>
-            </div>
-            {selected && <SelectedCheck />}
+            All
           </button>
-        )
-      })}
+          {WALLPAPER_PRESET_CATEGORIES.map((cat) => {
+            const active = category === cat.id
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setCategory(cat.id)}
+                className={cn(
+                  'flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors',
+                  active
+                    ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)]'
+                )}
+              >
+                <Icon icon={cat.icon} className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                {cat.label}
+              </button>
+            )
+          })}
+        </div>
+
+        <Button icon="lucide:shuffle" onClick={handleShuffle} className="min-h-9! px-3! text-xs!">
+          Shuffle
+        </Button>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3" data-testid="wallpaper-presets-grid">
+        {filtered.map((preset) => {
+          const selected = selectedId === preset.id
+          const isLive = Boolean(preset.animatedOrbs && preset.animatedOrbs.length > 0)
+          return (
+            <button
+              key={preset.id}
+              type="button"
+              aria-label={preset.name}
+              aria-pressed={selected}
+              onClick={() => onSelect(preset.id)}
+              className={tileClass(selected, 'h-28')}
+            >
+              <div
+                className="absolute inset-0 bg-cover bg-center"
+                style={{
+                  backgroundColor: preset.baseColor,
+                  backgroundImage: preset.backgroundImage
+                }}
+              />
+              {isLive && (
+                <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden>
+                  {preset.animatedOrbs!.map((orb, idx) => (
+                    <div
+                      key={idx}
+                      className="wallpaper-orb absolute rounded-full"
+                      style={{
+                        width: '120%',
+                        height: '120%',
+                        top: orb.top,
+                        left: orb.left,
+                        opacity: Math.min(0.65, orb.opacity + 0.12),
+                        background: orb.midColor
+                          ? `radial-gradient(circle, ${orb.color} 0%, ${orb.midColor} 42%, transparent 72%)`
+                          : `radial-gradient(circle, ${orb.color} 0%, transparent 70%)`,
+                        animation: `wallpaper-${orb.animation} ${Math.max(10, orb.durationSec * 0.6)}s ease-in-out infinite`
+                      }}
+                    />
+                  ))}
+                </div>
+              )}
+
+              <div className="absolute top-2 left-2 flex items-center gap-1" aria-hidden>
+                {isLive && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-black/55 px-2 py-0.5 text-[10px] font-semibold text-white backdrop-blur-sm">
+                    <Icon icon="lucide:sparkles" className="h-2.5 w-2.5 text-emerald-300" />
+                    Live
+                  </span>
+                )}
+                {preset.tone === 'light' && !isLive && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-white/75 px-2 py-0.5 text-[10px] font-semibold text-slate-800 backdrop-blur-sm">
+                    <Icon icon="lucide:sun" className="h-2.5 w-2.5 text-amber-500" />
+                    Light
+                  </span>
+                )}
+              </div>
+
+              <div
+                className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/45 to-transparent px-2.5 pt-6 pb-2"
+                aria-hidden
+              >
+                <div className="truncate text-xs font-semibold text-white">{preset.name}</div>
+                <div className="truncate text-[10px] text-white/75">{preset.description}</div>
+              </div>
+              {selected && <SelectedCheck />}
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+function GradientStudio({
+  gradient,
+  onChange
+}: {
+  gradient: WallpaperGradientConfig
+  onChange: (next: WallpaperGradientConfig) => void
+}): React.JSX.Element {
+  const [angleDraft, setAngleDraft] = useState(gradient.angle)
+  useEffect(() => setAngleDraft(gradient.angle), [gradient.angle])
+
+  const handleColorChange = (index: number, value: string): void => {
+    const nextColors = [...gradient.colors]
+    nextColors[index] = value
+    onChange({ ...gradient, colors: nextColors })
+  }
+
+  const handleAddStop = (): void => {
+    if (gradient.colors.length >= 4) return
+    const nextColor = DEFAULT_EXTRA_STOPS[gradient.colors.length] ?? '#6366f1'
+    onChange({ ...gradient, colors: [...gradient.colors, nextColor] })
+  }
+
+  const handleRemoveStop = (index: number): void => {
+    if (gradient.colors.length <= 2) return
+    const nextColors = gradient.colors.filter((_, idx) => idx !== index)
+    onChange({ ...gradient, colors: nextColors })
+  }
+
+  const handleReverse = (): void => {
+    onChange({ ...gradient, colors: [...gradient.colors].reverse() })
+  }
+
+  return (
+    <div className="settings-card flex flex-col gap-5 p-4" data-testid="wallpaper-gradient-studio">
+      <div className="flex flex-col gap-2">
+        <span className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+          Curated Palettes
+        </span>
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+          {GRADIENT_PALETTE_PRESETS.map((palette) => {
+            const visual = buildGradientBackground({
+              colors: [...palette.colors],
+              style: palette.style,
+              angle: palette.angle,
+              animated: false
+            })
+            const matches =
+              gradient.style === palette.style &&
+              gradient.colors.length === palette.colors.length &&
+              gradient.colors.every((c, idx) => c.toLowerCase() === palette.colors[idx].toLowerCase())
+            return (
+              <button
+                key={palette.id}
+                type="button"
+                aria-label={palette.name}
+                aria-pressed={matches}
+                onClick={() =>
+                  onChange({
+                    ...gradient,
+                    colors: [...palette.colors],
+                    style: palette.style,
+                    angle: palette.angle
+                  })
+                }
+                className={tileClass(matches, 'h-16')}
+              >
+                <div
+                  className="absolute inset-0"
+                  style={{
+                    backgroundColor: visual.baseColor,
+                    backgroundImage: visual.backgroundImage
+                  }}
+                />
+                <div
+                  className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 to-transparent px-2 py-1"
+                  aria-hidden
+                >
+                  <div className="truncate text-[10px] font-semibold text-white">
+                    {palette.name}
+                  </div>
+                </div>
+                {matches && <SelectedCheck />}
+              </button>
+            )
+          })}
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-2">
+        <span className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+          Gradient Style
+        </span>
+        <SegmentedControl
+          options={GRADIENT_STYLE_OPTIONS}
+          value={gradient.style}
+          onChange={(style) => onChange({ ...gradient, style })}
+          ariaLabel="Gradient style"
+        />
+      </div>
+
+      <div className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+            Color Stops ({gradient.colors.length}/4)
+          </span>
+          <div className="flex items-center gap-1.5">
+            <Button
+              icon="lucide:arrow-left-right"
+              onClick={handleReverse}
+              className="min-h-9! px-2.5! text-xs!"
+            >
+              Reverse
+            </Button>
+            <Button
+              icon="lucide:plus"
+              onClick={handleAddStop}
+              disabled={gradient.colors.length >= 4}
+              className="min-h-9! px-2.5! text-xs!"
+            >
+              Add Stop
+            </Button>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {gradient.colors.map((color, idx) => (
+            <div
+              key={idx}
+              className="flex min-h-12 items-center gap-2 rounded-xl border px-2 py-1.5"
+              style={{
+                borderColor: 'var(--border-subtle)',
+                backgroundColor: 'var(--bg-surface)'
+              }}
+            >
+              <input
+                type="color"
+                aria-label={`Color stop ${idx + 1}`}
+                value={color}
+                onChange={(e) => handleColorChange(idx, e.target.value)}
+                className="h-8 w-8 shrink-0 cursor-pointer overflow-hidden rounded-lg border-0 bg-transparent p-0"
+              />
+              <span className="min-w-0 flex-1 truncate font-mono text-[11px] uppercase">
+                {color}
+              </span>
+              {gradient.colors.length > 2 && (
+                <button
+                  type="button"
+                  aria-label={`Remove color stop ${idx + 1}`}
+                  onClick={() => handleRemoveStop(idx)}
+                  className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg hover:bg-[var(--bg-hover)]"
+                >
+                  <Icon icon="lucide:minus" className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {gradient.style !== 'radial' && (
+        <div className="flex flex-col gap-1.5">
+          <div className="flex items-center justify-between text-xs font-medium">
+            <label htmlFor="wallpaper-gradient-angle" style={{ color: 'var(--text-secondary)' }}>
+              Angle
+            </label>
+            <span className="tabular-nums" style={{ color: 'var(--text-muted)' }}>
+              {angleDraft}°
+            </span>
+          </div>
+          <RangeSlider
+            id="wallpaper-gradient-angle"
+            min={0}
+            max={360}
+            value={gradient.angle}
+            ariaValueText={`${angleDraft} degrees`}
+            onPreview={setAngleDraft}
+            onCommit={(angle) => {
+              setAngleDraft(angle)
+              onChange({ ...gradient, angle })
+            }}
+          />
+        </div>
+      )}
+
+      <SettingSwitchRow
+        id="wallpaper-gradient-animated"
+        label="Gentle Ambient Motion"
+        description="Slowly drift soft light orbs across your gradient using GPU-composited motion."
+        checked={gradient.animated}
+        onCheckedChange={(animated) => onChange({ ...gradient, animated })}
+      />
     </div>
   )
 }
@@ -763,6 +1166,13 @@ function AppearanceSection({
             />
           </div>
         </div>
+        <SettingSwitchRow
+          id="wallpaper-vignette"
+          label="Subtle Vignette"
+          description="Softly frame the screen edges for deeper contrast and card readability."
+          checked={slot.vignette}
+          onCheckedChange={(vignette) => void updateSlot({ target, vignette })}
+        />
       </div>
     </SettingsSection>
   )

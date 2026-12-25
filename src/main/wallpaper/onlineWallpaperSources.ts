@@ -419,6 +419,115 @@ async function fetchCustomUrlWallpaper(
   }
 }
 
+const NASA_SEARCH_THEMES = [
+  'james webb nebula',
+  'hubble galaxy',
+  'aurora international space station',
+  'earth horizon iss'
+] as const
+
+async function fetchNasaWallpaper(
+  fetchFn: typeof fetch,
+  timeoutMs: number,
+  previousSourceUrl?: string | null
+): Promise<OnlineWallpaperResult> {
+  const theme = NASA_SEARCH_THEMES[Math.floor(Math.random() * NASA_SEARCH_THEMES.length)]
+  const searchUrl = `https://images-api.nasa.gov/search?q=${encodeURIComponent(theme)}&media_type=image&page=1`
+  const payload = (await fetchJsonWithTimeout(searchUrl, fetchFn, timeoutMs)) as {
+    collection?: {
+      items?: Array<{
+        href?: string
+        data?: Array<{ title?: string; description?: string; nasa_id?: string }>
+        links?: Array<{ href?: string; rel?: string; render?: string }>
+      }>
+    }
+  }
+
+  const items = Array.isArray(payload?.collection?.items) ? payload.collection.items : []
+  if (items.length === 0) {
+    throw new Error('NASA Image Library returned no images.')
+  }
+
+  const candidates = items
+    .map((item) => {
+      const meta = item.data?.[0]
+      const previewLink = item.links?.find(
+        (link) => typeof link?.href === 'string' && (!link.render || link.render === 'image')
+      )?.href
+      if (!item.href && !previewLink) return null
+      return {
+        collectionHref: item.href ?? null,
+        fallbackUrl: previewLink ?? null,
+        title: meta?.title?.trim() || 'NASA Space Imagery'
+      }
+    })
+    .filter(
+      (
+        entry
+      ): entry is { collectionHref: string | null; fallbackUrl: string | null; title: string } =>
+        entry !== null
+    )
+
+  if (candidates.length === 0) {
+    throw new Error('NASA Image Library did not contain usable image entries.')
+  }
+
+  const pickOrder = [...candidates].sort(() => Math.random() - 0.5)
+  const isRasterUrl = (url: string): boolean => /\.(jpe?g|png|webp)(\?|$)/i.test(url)
+
+  let selectedUrl: string | null = null
+  let selectedTitle = pickOrder[0].title
+
+  for (const candidate of pickOrder.slice(0, 6)) {
+    let resolvedUrl: string | null = candidate.fallbackUrl
+
+    if (candidate.collectionHref) {
+      try {
+        const assetList = await fetchJsonWithTimeout(candidate.collectionHref, fetchFn, timeoutMs)
+        if (Array.isArray(assetList)) {
+          const urls = assetList.filter(
+            (u): u is string => typeof u === 'string' && isRasterUrl(u)
+          )
+          const preferred =
+            urls.find((u) => /~large\./i.test(u)) ??
+            urls.find((u) => /~medium\./i.test(u)) ??
+            urls.find((u) => /~orig\./i.test(u)) ??
+            urls[0]
+          if (preferred) resolvedUrl = preferred
+        }
+      } catch {
+        // Fall back to preview link when collection.json fails
+      }
+    }
+
+    if (!resolvedUrl) continue
+    if (resolvedUrl === previousSourceUrl && pickOrder.length > 1) {
+      if (!selectedUrl) {
+        selectedUrl = resolvedUrl
+        selectedTitle = candidate.title
+      }
+      continue
+    }
+
+    selectedUrl = resolvedUrl
+    selectedTitle = candidate.title
+    break
+  }
+
+  if (!selectedUrl) {
+    throw new Error('NASA Image Library did not contain a downloadable image URL.')
+  }
+
+  const downloaded = await downloadImageBuffer(selectedUrl, fetchFn, timeoutMs)
+  return {
+    buffer: downloaded.buffer,
+    ext: downloaded.ext,
+    mimeType: downloaded.mimeType,
+    attribution: `${selectedTitle} — NASA`.slice(0, 180),
+    sourceUrl: selectedUrl
+  }
+}
+
 export async function fetchOnlineWallpaper(
   options: FetchOnlineWallpaperOptions
 ): Promise<OnlineWallpaperResult> {
@@ -432,6 +541,8 @@ export async function fetchOnlineWallpaper(
       return fetchPicsumWallpaper(fetchFn, timeoutMs, options.previousSourceUrl)
     case 'wikimedia':
       return fetchWikimediaWallpaper(fetchFn, timeoutMs)
+    case 'nasa':
+      return fetchNasaWallpaper(fetchFn, timeoutMs, options.previousSourceUrl)
     case 'custom-url':
       return fetchCustomUrlWallpaper(
         options.customUrl ?? '',

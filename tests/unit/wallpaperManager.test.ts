@@ -259,4 +259,77 @@ describe('WallpaperManager', () => {
     expect(fs.existsSync(path.join(dstDir, 'escape.png'))).toBe(false)
     expect(fs.existsSync(path.join(dstDir, 'wallpapers', 'not-an-image.png'))).toBe(false)
   })
+
+  it('persists custom gradient and vignette settings and fetches NASA space imagery', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input)
+      if (url.includes('images-api.nasa.gov/search')) {
+        return new Response(
+          JSON.stringify({
+            collection: {
+              items: [
+                {
+                  href: 'https://images-assets.nasa.gov/image/JWST-001/collection.json',
+                  data: [{ title: 'Carina Nebula Cliffs', nasa_id: 'JWST-001' }],
+                  links: [{ href: 'https://images-assets.nasa.gov/image/JWST-001/JWST-001~thumb.jpg', render: 'image' }]
+                }
+              ]
+            }
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        )
+      }
+      if (url.endsWith('collection.json')) {
+        return new Response(
+          JSON.stringify([
+            'https://images-assets.nasa.gov/image/JWST-001/JWST-001~thumb.jpg',
+            'https://images-assets.nasa.gov/image/JWST-001/JWST-001~large.jpg'
+          ]),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        )
+      }
+      return new Response(new Uint8Array(PNG_BYTES), {
+        status: 200,
+        headers: { 'content-type': 'image/png' }
+      })
+    })
+
+    const manager = createWallpaperManager(tmpDir, { isTestMode: true, fetchFn: fetchMock })
+    manager.load()
+
+    const gradState = manager.updateSlot({
+      target: 'homescreen',
+      mode: 'gradient',
+      gradient: {
+        colors: ['#0f0721', '#5b21b6', '#c026d3'],
+        angle: 160,
+        style: 'linear',
+        animated: true
+      },
+      vignette: true
+    })
+    expect(gradState.homescreen.mode).toBe('gradient')
+    expect(gradState.homescreen.vignette).toBe(true)
+    expect(gradState.homescreen.gradient).toEqual({
+      colors: ['#0f0721', '#5b21b6', '#c026d3'],
+      angle: 160,
+      style: 'linear',
+      animated: true
+    })
+
+    // Confirm persistence across reload
+    const reloaded = createWallpaperManager(tmpDir, { isTestMode: true, fetchFn: fetchMock })
+    const loadedState = reloaded.load()
+    expect(loadedState.homescreen.mode).toBe('gradient')
+    expect(loadedState.homescreen.vignette).toBe(true)
+    expect(loadedState.homescreen.gradient.animated).toBe(true)
+
+    reloaded.updateSlot({ target: 'lockscreen', mode: 'online', onlineProvider: 'nasa' })
+    const nasaState = await reloaded.refreshOnline('lockscreen')
+    expect(nasaState.lockscreen.attribution).toBe('Carina Nebula Cliffs — NASA')
+    expect(nasaState.lockscreen.sourceUrl).toBe(
+      'https://images-assets.nasa.gov/image/JWST-001/JWST-001~large.jpg'
+    )
+    expect(nasaState.lockscreen.lastError).toBeNull()
+  })
 })

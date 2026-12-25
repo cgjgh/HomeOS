@@ -194,4 +194,69 @@ describe('WallpaperDialog & WallpaperLayer', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Presets' }))
     await waitFor(() => expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument())
   })
+
+  it('filters presets by category, applies a live preset, and toggles subtle vignette', async () => {
+    createMockHomeOsApi()
+    const user = userEvent.setup()
+    render(<App />)
+
+    await user.click(await screen.findByRole('button', { name: 'Wallpaper' }))
+    const dialog = await screen.findByTestId('wallpaper-dialog')
+
+    await user.click(within(dialog).getByRole('button', { name: 'Presets' }))
+    const filterGroup = within(dialog).getByRole('group', { name: 'Preset category filter' })
+
+    await user.click(within(filterGroup).getByRole('button', { name: 'Live' }))
+    expect(within(dialog).getByRole('button', { name: 'Living Aurora' })).toBeInTheDocument()
+    expect(within(dialog).queryByRole('button', { name: 'Morning Linen' })).not.toBeInTheDocument()
+
+    await user.click(within(dialog).getByRole('button', { name: 'Living Aurora' }))
+    await waitFor(() => {
+      const layer = screen.getByTestId('homescreen-wallpaper')
+      expect(layer).toHaveAttribute('data-wallpaper-source', 'living-aurora')
+      expect(layer).toHaveAttribute('data-wallpaper-animated', 'true')
+      expect(layer).toHaveAttribute('data-wallpaper-vignette', 'false')
+    })
+
+    await user.click(within(dialog).getByLabelText('Subtle Vignette'))
+    await waitFor(() => {
+      expect(screen.getByTestId('homescreen-wallpaper')).toHaveAttribute(
+        'data-wallpaper-vignette',
+        'true'
+      )
+    })
+
+    await user.click(within(filterGroup).getByRole('button', { name: 'Light & Airy' }))
+    expect(within(dialog).getByRole('button', { name: 'Morning Linen' })).toBeInTheDocument()
+    expect(within(dialog).queryByRole('button', { name: 'Living Aurora' })).not.toBeInTheDocument()
+  })
+
+  it('configures a custom animated gradient wallpaper via Gradient Studio', async () => {
+    createMockHomeOsApi()
+    const user = userEvent.setup()
+    render(<App />)
+
+    await user.click(await screen.findByRole('button', { name: 'Wallpaper' }))
+    const dialog = await screen.findByTestId('wallpaper-dialog')
+
+    await user.click(within(dialog).getByRole('button', { name: 'Gradient' }))
+    const studio = await within(dialog).findByTestId('wallpaper-gradient-studio')
+
+    await user.click(within(studio).getByRole('button', { name: 'Velvet Orchid' }))
+    await waitFor(() => {
+      const layer = screen.getByTestId('homescreen-wallpaper')
+      expect(layer).toHaveAttribute('data-wallpaper-mode', 'gradient')
+      expect(layer).toHaveAttribute('data-wallpaper-source', 'gradient-mesh')
+      expect(layer).toHaveAttribute('data-wallpaper-animated', 'false')
+    })
+
+    await user.click(within(studio).getByRole('button', { name: 'Linear' }))
+    await user.click(within(studio).getByLabelText('Gentle Ambient Motion'))
+
+    await waitFor(() => {
+      const layer = screen.getByTestId('homescreen-wallpaper')
+      expect(layer).toHaveAttribute('data-wallpaper-source', 'gradient-linear')
+      expect(layer).toHaveAttribute('data-wallpaper-animated', 'true')
+    })
+  })
 })

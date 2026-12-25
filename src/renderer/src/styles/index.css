@@ -358,3 +358,71 @@ button svg,
   -webkit-backdrop-filter: blur(16px) saturate(140%);
   backdrop-filter: blur(16px) saturate(140%);
 }
+
+/* ------------------------------------------------------------------ */
+/* GPU-composited ambient live wallpaper animations                   */
+/* (transform & opacity only — safe for Raspberry Pi kiosks)          */
+/* ------------------------------------------------------------------ */
+
+.wallpaper-orb {
+  will-change: transform, opacity;
+  transform: translate3d(0, 0, 0);
+}
+
+@keyframes wallpaper-drift-a {
+  0%,
+  100% {
+    transform: translate3d(-4%, -3%, 0) scale(1);
+  }
+  33% {
+    transform: translate3d(8%, 6%, 0) scale(1.1);
+  }
+  66% {
+    transform: translate3d(2%, 10%, 0) scale(0.95);
+  }
+}
+
+@keyframes wallpaper-drift-b {
+  0%,
+  100% {
+    transform: translate3d(5%, 4%, 0) scale(1.04);
+  }
+  40% {
+    transform: translate3d(-8%, -5%, 0) scale(0.94);
+  }
+  75% {
+    transform: translate3d(-2%, 8%, 0) scale(1.09);
+  }
+}
+
+@keyframes wallpaper-drift-c {
+  0%,
+  100% {
+    transform: translate3d(-2%, 5%, 0) scale(0.98);
+  }
+  50% {
+    transform: translate3d(9%, -7%, 0) scale(1.12);
+  }
+}
+
+@keyframes wallpaper-breathe {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(0.96);
+    opacity: 0.22;
+  }
+  50% {
+    transform: translate3d(0, 0, 0) scale(1.12);
+    opacity: 0.42;
+  }
+}
+
+.reduced-motion .wallpaper-orb {
+  animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wallpaper-orb {
+    animation: none !important;
+  }
+}

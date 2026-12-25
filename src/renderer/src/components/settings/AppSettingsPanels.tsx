@@ -6,6 +6,7 @@ import { useServicesStore } from '@/stores/useServicesStore'
 import { useUpdaterStore, type UpdaterStoreState } from '@/stores/useUpdaterStore'
 import { useViewStore } from '@/stores/useViewStore'
 import { useWallpaperStore } from '@/stores/useWallpaperStore'
+import { getWallpaperPreset } from '@shared/wallpaperPresets'
 import { useWeatherStore } from '@/stores/useWeatherStore'
 import { useDisplayPowerStore } from '@/stores/useDisplayPowerStore'
 import { DisplayPowerSection } from './DisplayPowerSection'
@@ -119,11 +120,35 @@ export function GeneralPanel({ ctx }: PanelProps): React.JSX.Element {
 // Appearance
 // ---------------------------------------------------------------------------
 
+const ONLINE_PROVIDER_LABELS: Record<string, string> = {
+  bing: 'Bing Daily',
+  picsum: 'Picsum Curated',
+  wikimedia: 'Wikimedia POTD',
+  nasa: 'NASA Space',
+  'custom-url': 'Custom URL'
+}
+
 export function AppearancePanel({ ctx }: PanelProps): React.JSX.Element {
   const settings = useAppStore((s) => s.settings)
   const openSubDialog = useAppStore((s) => s.openSubDialog)
   const weatherLocation = useWeatherStore((s) => s.location)
+  const homescreenWallpaper = useWallpaperStore((s) => s.homescreen)
+  const wallpaperLibrary = useWallpaperStore((s) => s.library)
   const apply = useApplySetting(ctx.setStatus)
+
+  const wallpaperSummary = (() => {
+    if (homescreenWallpaper.mode === 'preset') {
+      return getWallpaperPreset(homescreenWallpaper.presetId)?.name ?? 'Preset'
+    }
+    if (homescreenWallpaper.mode === 'gradient') return 'Custom Gradient'
+    if (homescreenWallpaper.mode === 'local') {
+      return wallpaperLibrary.find((i) => i.id === homescreenWallpaper.localId)?.name ?? 'Custom Image'
+    }
+    if (homescreenWallpaper.mode === 'online') {
+      return ONLINE_PROVIDER_LABELS[homescreenWallpaper.onlineProvider] ?? 'Online'
+    }
+    return 'None'
+  })()
 
   return (
     <>
@@ -140,7 +165,8 @@ export function AppearancePanel({ ctx }: PanelProps): React.JSX.Element {
         <SettingLinkRow
           icon="lucide:image"
           label="Wallpaper"
-          description="Custom, preset or auto-updating images for the home and lock screens."
+          description="Live motion, curated presets, gradients, custom or auto-updating images."
+          value={wallpaperSummary}
           onClick={() => openSubDialog('wallpaper-settings')}
         />
         <SettingLinkRow
