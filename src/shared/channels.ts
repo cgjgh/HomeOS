@@ -79,7 +79,23 @@ export const IPC_CHANNELS = {
   WEATHER_REFRESH: 'weather:refresh',
   WEATHER_SEARCH_LOCATIONS: 'weather:search-locations',
   WEATHER_DETECT_LOCATION: 'weather:detect-location',
-  WEATHER_STATE_CHANGED: 'weather:state-changed'
+  WEATHER_STATE_CHANGED: 'weather:state-changed',
+  REMOTE_GET_STATE: 'remote:get-state',
+  REMOTE_UPDATE_CONFIG: 'remote:update-config',
+  REMOTE_START_PAIRING: 'remote:start-pairing',
+  REMOTE_CANCEL_PAIRING: 'remote:cancel-pairing',
+  REMOTE_REVOKE_SESSION: 'remote:revoke-session',
+  REMOTE_REVOKE_ALL_SESSIONS: 'remote:revoke-all-sessions',
+  REMOTE_CREATE_TOKEN: 'remote:create-token',
+  REMOTE_REVOKE_TOKEN: 'remote:revoke-token',
+  REMOTE_STATE_CHANGED: 'remote:state-changed',
+  REMOTE_NAVIGATE: 'remote:navigate',
+  REMOTE_TOAST: 'remote:toast',
+  REMOTE_DATA_CHANGED: 'remote:data-changed',
+  MQTT_GET_STATE: 'mqtt:get-state',
+  MQTT_UPDATE_CONFIG: 'mqtt:update-config',
+  MQTT_PUBLISH_NOW: 'mqtt:publish-now',
+  MQTT_STATE_CHANGED: 'mqtt:state-changed'
 } as const
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS]

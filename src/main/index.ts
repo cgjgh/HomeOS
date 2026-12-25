@@ -24,6 +24,9 @@ import { createWallpaperManager } from './wallpaper/wallpaperManager'
 import { registerWallpaperProtocol } from './wallpaper/wallpaperProtocol'
 import { createEndpointsFromBaseUrl } from './weather/weatherClient'
 import { createWeatherManager } from './weather/weatherManager'
+import { createKioskControlFacade } from './remote/kioskControlFacade'
+import { MqttBridgeManager } from './remote/mqttBridgeManager'
+import { RemoteAccessManager } from './remote/remoteAccessManager'
 import { createMainWindow } from './window/createMainWindow'
 import { WindowEffectsController } from './window/windowEffects'
 
@@ -86,6 +89,7 @@ const runtimeProfile = resolveRuntimeProfile({
 applyRuntimeProfileSwitches(app.commandLine, runtimeProfile)
 
 let mainWindow: BrowserWindow | null = null
+let mqttBridgeManagerRef: MqttBridgeManager | null = null
 const effects = new WindowEffectsController()
 const systemAdapter = createSystemAdapter({ dryRunPower: isTestMode })
 const autoBrightnessController = new AutoBrightnessController({
@@ -122,6 +126,7 @@ const lockScreenController = createLockScreenController(app.getPath('userData'),
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send(IPC_CHANNELS.LOCK_STATE_CHANGED, state)
     }
+    mqttBridgeManagerRef?.refreshIfConnected(false)
   }
 })
 lockScreenController.load()
@@ -180,6 +185,80 @@ const viewManager = new ViewManager({
     logger[level](message)
   }
 })
+
+const remoteFacade = createKioskControlFacade({
+  app,
+  settingsStore,
+  servicesStore,
+  tlsTrustStore,
+  lockScreenController,
+  systemAdapter,
+  autoBrightnessController,
+  updaterController,
+  wallpaperManager,
+  weatherManager,
+  viewManager,
+  effects,
+  logger,
+  lowMemoryMode: runtimeProfile.lowMemoryMode,
+  resolveEffectiveMaxWarmViews: (requested) =>
+    runtimeProfile.lowMemoryMode ? Math.min(requested, LOW_MEMORY_MAX_WARM_VIEWS) : requested,
+  getMainWindow: () => mainWindow,
+  getCurrentSettings: () => currentSettings,
+  setCurrentSettings: (settings) => {
+    currentSettings = settings
+  },
+  onRemoteNavigate: (event) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send(IPC_CHANNELS.REMOTE_NAVIGATE, event)
+    }
+  },
+  onRemoteToast: (toast) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send(IPC_CHANNELS.REMOTE_TOAST, toast)
+    }
+  },
+  onRemoteDataChanged: (event) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send(IPC_CHANNELS.REMOTE_DATA_CHANGED, event)
+    }
+    if (event.scope === 'services' || event.scope === 'all') {
+      mqttBridgeManagerRef?.refreshIfConnected(true)
+    }
+  }
+})
+
+const remoteAccessManager = new RemoteAccessManager({
+  userDataDir: app.getPath('userData'),
+  facade: remoteFacade,
+  lockScreenController,
+  isTestMode,
+  shouldBackup: () => currentSettings.backupOnSave,
+  onStateChanged: (state) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send(IPC_CHANNELS.REMOTE_STATE_CHANGED, state)
+    }
+  },
+  onLog: (level, message) => {
+    logger[level](message)
+  }
+})
+
+const mqttBridgeManager = new MqttBridgeManager({
+  userDataDir: app.getPath('userData'),
+  facade: remoteFacade,
+  isTestMode,
+  shouldBackup: () => currentSettings.backupOnSave,
+  onStateChanged: (state) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send(IPC_CHANNELS.MQTT_STATE_CHANGED, state)
+    }
+  },
+  onLog: (level, message) => {
+    logger[level](message)
+  }
+})
+mqttBridgeManagerRef = mqttBridgeManager
 
 // Scoped TLS verification: NEVER disable cert validation globally.
 // Only allow explicitly trusted (host + fingerprint) certs inside managed WebContentsViews.
@@ -253,6 +332,8 @@ if (!gotSingleInstanceLock) {
       updaterController,
       wallpaperManager,
       weatherManager,
+      remoteAccessManager,
+      mqttBridgeManager,
       viewManager,
       effects,
       logger,
@@ -287,6 +368,9 @@ if (!gotSingleInstanceLock) {
       void autoBrightnessController.setEnabled(true)
     }
 
+    void remoteAccessManager.load()
+    mqttBridgeManager.load()
+
     mainWindow.on('closed', () => {
       viewManager.destroyAll()
       lockScreenController.dispose()
@@ -294,6 +378,8 @@ if (!gotSingleInstanceLock) {
       wallpaperManager.dispose()
       weatherManager.dispose()
       autoBrightnessController.dispose()
+      void remoteAccessManager.dispose()
+      mqttBridgeManager.dispose()
       mainWindow = null
     })
 

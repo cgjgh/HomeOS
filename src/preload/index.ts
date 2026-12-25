@@ -27,6 +27,15 @@ import type {
   UpdateWeatherConfigInput,
   WeatherPublicState
 } from '@shared/weatherSchemas'
+import type {
+  CreateRemoteTokenInput,
+  RemoteAccessPublicState,
+  RemoteDataChangedEvent,
+  RemoteNavigateEvent,
+  RemoteToastPayload,
+  UpdateRemoteAccessConfigInput
+} from '@shared/remoteSchemas'
+import type { MqttPublicState, UpdateMqttConfigInput } from '@shared/mqttSchemas'
 
 const homeOsApi: HomeOsApi = {
   getAppInfo: () => ipcRenderer.invoke(IPC_CHANNELS.APP_GET_INFO),
@@ -176,6 +185,70 @@ const homeOsApi: HomeOsApi = {
     ipcRenderer.on(IPC_CHANNELS.WEATHER_STATE_CHANGED, listener)
     return () => {
       ipcRenderer.removeListener(IPC_CHANNELS.WEATHER_STATE_CHANGED, listener)
+    }
+  },
+  getRemoteAccessState: () => ipcRenderer.invoke(IPC_CHANNELS.REMOTE_GET_STATE),
+  updateRemoteAccessConfig: (input: UpdateRemoteAccessConfigInput) =>
+    ipcRenderer.invoke(IPC_CHANNELS.REMOTE_UPDATE_CONFIG, input),
+  startRemotePairing: () => ipcRenderer.invoke(IPC_CHANNELS.REMOTE_START_PAIRING),
+  cancelRemotePairing: () => ipcRenderer.invoke(IPC_CHANNELS.REMOTE_CANCEL_PAIRING),
+  revokeRemoteSession: (id: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.REMOTE_REVOKE_SESSION, { id }),
+  revokeAllRemoteSessions: () => ipcRenderer.invoke(IPC_CHANNELS.REMOTE_REVOKE_ALL_SESSIONS),
+  createRemoteApiToken: (input: CreateRemoteTokenInput) =>
+    ipcRenderer.invoke(IPC_CHANNELS.REMOTE_CREATE_TOKEN, input),
+  revokeRemoteApiToken: (id: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.REMOTE_REVOKE_TOKEN, { id }),
+  onRemoteAccessStateChanged: (callback: (state: RemoteAccessPublicState) => void) => {
+    const listener = (
+      _event: Electron.IpcRendererEvent,
+      payload: RemoteAccessPublicState
+    ): void => {
+      callback(payload)
+    }
+    ipcRenderer.on(IPC_CHANNELS.REMOTE_STATE_CHANGED, listener)
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.REMOTE_STATE_CHANGED, listener)
+    }
+  },
+  onRemoteNavigate: (callback: (event: RemoteNavigateEvent) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, payload: RemoteNavigateEvent): void => {
+      callback(payload)
+    }
+    ipcRenderer.on(IPC_CHANNELS.REMOTE_NAVIGATE, listener)
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.REMOTE_NAVIGATE, listener)
+    }
+  },
+  onRemoteToast: (callback: (toast: RemoteToastPayload) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, payload: RemoteToastPayload): void => {
+      callback(payload)
+    }
+    ipcRenderer.on(IPC_CHANNELS.REMOTE_TOAST, listener)
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.REMOTE_TOAST, listener)
+    }
+  },
+  onRemoteDataChanged: (callback: (event: RemoteDataChangedEvent) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, payload: RemoteDataChangedEvent): void => {
+      callback(payload)
+    }
+    ipcRenderer.on(IPC_CHANNELS.REMOTE_DATA_CHANGED, listener)
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.REMOTE_DATA_CHANGED, listener)
+    }
+  },
+  getMqttState: () => ipcRenderer.invoke(IPC_CHANNELS.MQTT_GET_STATE),
+  updateMqttConfig: (input: UpdateMqttConfigInput) =>
+    ipcRenderer.invoke(IPC_CHANNELS.MQTT_UPDATE_CONFIG, input),
+  publishMqttNow: () => ipcRenderer.invoke(IPC_CHANNELS.MQTT_PUBLISH_NOW),
+  onMqttStateChanged: (callback: (state: MqttPublicState) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, payload: MqttPublicState): void => {
+      callback(payload)
+    }
+    ipcRenderer.on(IPC_CHANNELS.MQTT_STATE_CHANGED, listener)
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.MQTT_STATE_CHANGED, listener)
     }
   },
   reload: () => ipcRenderer.invoke(IPC_CHANNELS.APP_RELOAD),

@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1e2433" />
+      <stop offset="100%" stop-color="#0b0e14" />
+    </linearGradient>
+    <linearGradient id="roof" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#60a5fa" />
+      <stop offset="100%" stop-color="#2563eb" />
+    </linearGradient>
+    <linearGradient id="walls" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#3b82f6" />
+      <stop offset="100%" stop-color="#1d4ed8" />
+    </linearGradient>
+    <linearGradient id="tileA" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#60a5fa" />
+      <stop offset="100%" stop-color="#3b82f6" />
+    </linearGradient>
+    <linearGradient id="tileB" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8" />
+      <stop offset="100%" stop-color="#0284c7" />
+    </linearGradient>
+  </defs>
+
+  <!-- Outer rounded squircle -->
+  <rect x="16" y="16" width="480" height="480" rx="108" fill="url(#bg)" stroke="#334155" stroke-width="8" />
+
+  <!-- Subtle inner glow ring -->
+  <rect x="34" y="34" width="444" height="444" rx="92" fill="none" stroke="#3b82f6" stroke-opacity="0.18" stroke-width="3" />
+
+  <!-- Walls rendered behind roof so the joint is completely seamless -->
+  <path
+    d="M132 214 V364 C132 384 148 400 168 400 H344 C364 400 380 384 380 364 V214"
+    fill="none"
+    stroke="url(#walls)"
+    stroke-width="28"
+    stroke-linecap="butt"
+    stroke-linejoin="round"
+  />
+
+  <!-- Minimalist house/roof frame -->
+  <path
+    d="M96 232 L256 104 L416 232"
+    fill="none"
+    stroke="url(#roof)"
+    stroke-width="36"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+
+  <!-- 2x2 kiosk dashboard tile grid inside the house -->
+  <rect x="180" y="230" width="66" height="62" rx="14" fill="url(#tileA)" />
+  <rect x="266" y="230" width="66" height="62" rx="14" fill="url(#tileB)" />
+  <rect x="180" y="308" width="66" height="62" rx="14" fill="#334155" />
+  <rect x="266" y="308" width="66" height="62" rx="14" fill="url(#tileA)" fill-opacity="0.88" />
+</svg>

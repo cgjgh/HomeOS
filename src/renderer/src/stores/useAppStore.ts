@@ -7,6 +7,7 @@ import {
   type ThemeMode,
   type UpdateAppSettingsInput
 } from '@shared/schemas'
+import type { RemoteToastPayload } from '@shared/remoteSchemas'
 import { getHomeOsApi } from '@/lib/homeosClient'
 import { useLockStore } from './useLockStore'
 
@@ -58,6 +59,7 @@ export interface AppState {
   dialogParent: OpenDialogId | null
   pendingProtectedDialog: Exclude<DialogId, null> | null
   pendingProtectedAction: PendingProtectedAction | null
+  remoteToasts: RemoteToastPayload[]
 
   initialize: () => Promise<void>
   updateSettings: (patch: UpdateAppSettingsInput) => Promise<boolean>
@@ -83,6 +85,8 @@ export interface AppState {
   setMaximized: (isMaximized: boolean) => void
   setZenMode: (zenMode: boolean) => void
   toggleZenMode: () => void
+  pushRemoteToast: (toast: RemoteToastPayload) => void
+  dismissRemoteToast: (id: string) => void
   clearError: () => void
 }
 
@@ -128,6 +132,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   dialogParent: null,
   pendingProtectedDialog: null,
   pendingProtectedAction: null,
+  remoteToasts: [],
 
   initialize: async () => {
     set({ loading: true, error: null })
@@ -345,5 +350,13 @@ export const useAppStore = create<AppState>((set, get) => ({
   setMaximized: (isMaximized) => set({ isMaximized }),
   setZenMode: (zenMode) => set({ zenMode }),
   toggleZenMode: () => set((state) => ({ zenMode: !state.zenMode })),
+  pushRemoteToast: (toast) =>
+    set((state) => ({
+      remoteToasts: [toast, ...state.remoteToasts.filter((t) => t.id !== toast.id)].slice(0, 3)
+    })),
+  dismissRemoteToast: (id) =>
+    set((state) => ({
+      remoteToasts: state.remoteToasts.filter((t) => t.id !== id)
+    })),
   clearError: () => set({ error: null })
 }))

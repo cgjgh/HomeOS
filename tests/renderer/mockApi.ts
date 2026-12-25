@@ -33,6 +33,8 @@ import {
   type WeatherPublicState,
   type WeatherSnapshot
 } from '@shared/weatherSchemas'
+import type { RemoteAccessPublicState } from '@shared/remoteSchemas'
+import type { MqttPublicState } from '@shared/mqttSchemas'
 import {
   normalizeHostKey,
   type TrustedHostEntry,
@@ -185,6 +187,37 @@ export function createMockHomeOsApi(
   let weatherState: WeatherPublicState = {
     ...structuredClone(DEFAULT_WEATHER_CONFIG),
     refreshing: false
+  }
+  let remoteState: RemoteAccessPublicState = {
+    enabled: false,
+    running: false,
+    port: 8443,
+    boundPort: null,
+    bindMode: 'lan',
+    urls: [],
+    certFingerprint: null,
+    lastError: null,
+    activePairing: null,
+    sessions: [],
+    apiTokens: []
+  }
+  let mqttState: MqttPublicState = {
+    enabled: false,
+    brokerUrl: '',
+    username: '',
+    hasPassword: false,
+    clientId: '',
+    baseTopic: 'homeos',
+    discoveryEnabled: true,
+    discoveryPrefix: 'homeassistant',
+    publishIntervalSec: 30,
+    allowPowerCommands: false,
+    rejectUnauthorized: true,
+    status: 'disabled',
+    lastError: null,
+    lastConnectedAt: null,
+    lastPublishedAt: null,
+    deviceId: 'mock-host'
   }
   const mockWeatherSearchResults: WeatherLocation[] = [
     {
@@ -785,6 +818,115 @@ export function createMockHomeOsApi(
       data: structuredClone(mockWeatherSearchResults[0])
     })),
     onWeatherStateChanged: vi.fn(() => () => undefined),
+    getRemoteAccessState: vi.fn(async () => ({ ok: true as const, data: structuredClone(remoteState) })),
+    updateRemoteAccessConfig: vi.fn(async (input) => {
+      remoteState = {
+        ...remoteState,
+        ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
+        ...(input.port !== undefined ? { port: input.port } : {}),
+        ...(input.bindMode !== undefined ? { bindMode: input.bindMode } : {}),
+        running: input.enabled ?? remoteState.enabled,
+        boundPort: (input.enabled ?? remoteState.enabled) ? (input.port ?? remoteState.port) : null,
+        urls: (input.enabled ?? remoteState.enabled)
+          ? [`https://127.0.0.1:${input.port ?? remoteState.port}`]
+          : [],
+        certFingerprint: (input.enabled ?? remoteState.enabled) ? 'AA:BB:CC:DD' : null
+      }
+      return { ok: true as const, data: structuredClone(remoteState) }
+    }),
+    startRemotePairing: vi.fn(async () => {
+      remoteState = {
+        ...remoteState,
+        activePairing: {
+          code: 'ABC234',
+          pairUrl: `https://127.0.0.1:${remoteState.boundPort ?? 8443}/#pair=ABC234`,
+          qrDataUrl: 'data:image/png;base64,iVBORw0KGgo=',
+          expiresAt: new Date(Date.now() + 300_000).toISOString()
+        }
+      }
+      return { ok: true as const, data: structuredClone(remoteState) }
+    }),
+    cancelRemotePairing: vi.fn(async () => {
+      remoteState = { ...remoteState, activePairing: null }
+      return { ok: true as const, data: structuredClone(remoteState) }
+    }),
+    revokeRemoteSession: vi.fn(async (id: string) => {
+      remoteState = {
+        ...remoteState,
+        sessions: remoteState.sessions.filter((s) => s.id !== id)
+      }
+      return { ok: true as const, data: structuredClone(remoteState) }
+    }),
+    revokeAllRemoteSessions: vi.fn(async () => {
+      remoteState = { ...remoteState, sessions: [] }
+      return { ok: true as const, data: structuredClone(remoteState) }
+    }),
+    createRemoteApiToken: vi.fn(async (input) => {
+      const entry = {
+        id: `tok-${remoteState.apiTokens.length + 1}`,
+        label: input.label,
+        scope: input.scope,
+        prefix: 'hos_mock1234…',
+        createdAt: new Date().toISOString(),
+        lastUsedAt: null
+      }
+      remoteState = { ...remoteState, apiTokens: [entry, ...remoteState.apiTokens] }
+      return {
+        ok: true as const,
+        data: {
+          token: 'hos_mock1234567890abcdef',
+          entry,
+          state: structuredClone(remoteState)
+        }
+      }
+    }),
+    revokeRemoteApiToken: vi.fn(async (id: string) => {
+      remoteState = {
+        ...remoteState,
+        apiTokens: remoteState.apiTokens.filter((t) => t.id !== id)
+      }
+      return { ok: true as const, data: structuredClone(remoteState) }
+    }),
+    onRemoteAccessStateChanged: vi.fn(() => () => undefined),
+    onRemoteNavigate: vi.fn(() => () => undefined),
+    onRemoteToast: vi.fn(() => () => undefined),
+    onRemoteDataChanged: vi.fn(() => () => undefined),
+    getMqttState: vi.fn(async () => ({ ok: true as const, data: structuredClone(mqttState) })),
+    updateMqttConfig: vi.fn(async (input) => {
+      mqttState = {
+        ...mqttState,
+        ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
+        ...(input.brokerUrl !== undefined ? { brokerUrl: input.brokerUrl } : {}),
+        ...(input.username !== undefined ? { username: input.username } : {}),
+        ...(input.clearPassword
+          ? { hasPassword: false }
+          : input.password
+            ? { hasPassword: true }
+            : {}),
+        ...(input.clientId !== undefined ? { clientId: input.clientId } : {}),
+        ...(input.baseTopic !== undefined ? { baseTopic: input.baseTopic } : {}),
+        ...(input.discoveryEnabled !== undefined
+          ? { discoveryEnabled: input.discoveryEnabled }
+          : {}),
+        ...(input.discoveryPrefix !== undefined ? { discoveryPrefix: input.discoveryPrefix } : {}),
+        ...(input.publishIntervalSec !== undefined
+          ? { publishIntervalSec: input.publishIntervalSec }
+          : {}),
+        ...(input.allowPowerCommands !== undefined
+          ? { allowPowerCommands: input.allowPowerCommands }
+          : {}),
+        ...(input.rejectUnauthorized !== undefined
+          ? { rejectUnauthorized: input.rejectUnauthorized }
+          : {}),
+        status: (input.enabled ?? mqttState.enabled) ? 'connected' : 'disabled'
+      }
+      return { ok: true as const, data: structuredClone(mqttState) }
+    }),
+    publishMqttNow: vi.fn(async () => {
+      mqttState = { ...mqttState, lastPublishedAt: new Date().toISOString() }
+      return { ok: true as const, data: structuredClone(mqttState) }
+    }),
+    onMqttStateChanged: vi.fn(() => () => undefined),
     reload: vi.fn(async () => ({ ok: true as const, data: undefined })),
     forceReload: vi.fn(async () => ({ ok: true as const, data: undefined })),
     relaunch: vi.fn(async () => ({ ok: true as const, data: undefined })),

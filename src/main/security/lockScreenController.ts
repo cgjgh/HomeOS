@@ -220,16 +220,30 @@ export class LockScreenController {
   }
 
   public unlock(password: string): UnlockResult {
-    return this.checkPasswordWithBackoff(password, { unlockOnSuccess: true })
+    return this.checkPasswordWithBackoff(password, {
+      unlockOnSuccess: true,
+      grantLocalAdminSession: false
+    })
   }
 
   public verifyPassword(password: string): UnlockResult {
-    return this.checkPasswordWithBackoff(password, { unlockOnSuccess: false })
+    return this.checkPasswordWithBackoff(password, {
+      unlockOnSuccess: false,
+      grantLocalAdminSession: true
+    })
+  }
+
+  /** Verifies the admin PIN for remote companion requests without elevating the local kiosk session. */
+  public verifyRemoteAdminPin(password: string): UnlockResult {
+    return this.checkPasswordWithBackoff(password, {
+      unlockOnSuccess: false,
+      grantLocalAdminSession: false
+    })
   }
 
   private checkPasswordWithBackoff(
     password: string,
-    options: { unlockOnSuccess: boolean }
+    options: { unlockOnSuccess: boolean; grantLocalAdminSession: boolean }
   ): UnlockResult {
     const currentTime = this.now()
 
@@ -246,13 +260,15 @@ export class LockScreenController {
     if (verifyPassword(password, this.config.passwordHash)) {
       if (options.unlockOnSuccess) {
         this.isLocked = false
-      } else if (this.config.adminSessionTimeoutMs > 0) {
-        this.adminUnlockedUntil = currentTime + this.config.adminSessionTimeoutMs
-        this.adminSingleUseActive = false
-        this.adminSingleUseExpiresAt = null
-        this.scheduleAdminExpiryTimer()
-      } else {
-        this.activateSingleUseAdminSession(currentTime)
+      } else if (options.grantLocalAdminSession) {
+        if (this.config.adminSessionTimeoutMs > 0) {
+          this.adminUnlockedUntil = currentTime + this.config.adminSessionTimeoutMs
+          this.adminSingleUseActive = false
+          this.adminSingleUseExpiresAt = null
+          this.scheduleAdminExpiryTimer()
+        } else {
+          this.activateSingleUseAdminSession(currentTime)
+        }
       }
       this.failedAttempts = 0
       this.lockoutUntil = null

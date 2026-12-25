@@ -22,6 +22,7 @@
   },
   "include": [
     "electron.vite.config.ts",
+    "vite.companion.config.ts",
     "vitest.config.ts",
     "playwright.config.ts",
     "src/main/**/*",

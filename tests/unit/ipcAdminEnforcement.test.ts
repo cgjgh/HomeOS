@@ -214,6 +214,24 @@ describe('IPC admin & lock enforcement', () => {
       replaceConfig: vi.fn()
     }
 
+    const mockRemoteAccess = {
+      getPublicState: vi.fn(() => ({})),
+      updateConfig: vi.fn(async () => ({})),
+      startPairing: vi.fn(async () => ({})),
+      cancelPairing: vi.fn(() => ({})),
+      revokeSession: vi.fn(() => ({})),
+      revokeAllSessions: vi.fn(() => ({})),
+      createApiToken: vi.fn(() => ({})),
+      revokeApiToken: vi.fn(() => ({}))
+    }
+
+    const mockMqttBridge = {
+      getPublicState: vi.fn(() => ({})),
+      updateConfig: vi.fn(async () => ({})),
+      publishStateNow: vi.fn(async () => ({})),
+      refreshIfConnected: vi.fn()
+    }
+
     registerIpcHandlers({
       app: mockApp,
       ipcMain: fakeIpc.ipcMain,
@@ -225,6 +243,8 @@ describe('IPC admin & lock enforcement', () => {
       updaterController: mockUpdater as never,
       wallpaperManager: mockWallpaper as never,
       weatherManager: mockWeather as never,
+      remoteAccessManager: mockRemoteAccess as never,
+      mqttBridgeManager: mockMqttBridge as never,
       viewManager: mockViewManager as never,
       effects: { applyAll: vi.fn(async () => undefined) } as never,
       logger: {
@@ -271,6 +291,15 @@ describe('IPC admin & lock enforcement', () => {
       [IPC_CHANNELS.UPDATER_INSTALL, undefined],
       [IPC_CHANNELS.NETWORK_LIST_INTERFACES, undefined],
       [IPC_CHANNELS.DIAGNOSTICS_EXPORT, { filePath: path.join(tempDir, 'diag.txt') }],
+      [IPC_CHANNELS.REMOTE_GET_STATE, undefined],
+      [IPC_CHANNELS.REMOTE_UPDATE_CONFIG, { enabled: true }],
+      [IPC_CHANNELS.REMOTE_START_PAIRING, undefined],
+      [IPC_CHANNELS.REMOTE_CREATE_TOKEN, { label: 'HA', scope: 'kiosk' }],
+      [IPC_CHANNELS.REMOTE_REVOKE_SESSION, { id: 'sess-1' }],
+      [IPC_CHANNELS.REMOTE_REVOKE_TOKEN, { id: 'tok-1' }],
+      [IPC_CHANNELS.MQTT_GET_STATE, undefined],
+      [IPC_CHANNELS.MQTT_UPDATE_CONFIG, { enabled: true, brokerUrl: 'mqtt://10.0.0.1:1883' }],
+      [IPC_CHANNELS.MQTT_PUBLISH_NOW, undefined],
       [IPC_CHANNELS.APP_QUIT, undefined]
     ] as const) {
       const res = await fakeIpc.invoke(channel, payload)

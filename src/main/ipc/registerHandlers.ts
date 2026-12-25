@@ -105,6 +105,21 @@ import {
   type WeatherLocation,
   type WeatherPublicState
 } from '@shared/weatherSchemas'
+import {
+  CreateRemoteTokenInputSchema,
+  RevokeRemoteItemInputSchema,
+  UpdateRemoteAccessConfigInputSchema,
+  type CreatedRemoteApiTokenResult,
+  type CreateRemoteTokenInput,
+  type RemoteAccessPublicState,
+  type RevokeRemoteItemInput,
+  type UpdateRemoteAccessConfigInput
+} from '@shared/remoteSchemas'
+import {
+  UpdateMqttConfigInputSchema,
+  type MqttPublicState,
+  type UpdateMqttConfigInput
+} from '@shared/mqttSchemas'
 import { createConfigBundle, parseConfigBundle } from '../config/configBundle'
 import type { ConfigStore } from '../config/configStore'
 import type { AppLogger } from '../logging/logger'
@@ -118,6 +133,8 @@ import type { UpdaterController } from '../updater/updaterController'
 import type { ViewManager } from '../views/viewManager'
 import type { WallpaperManager } from '../wallpaper/wallpaperManager'
 import type { WeatherManager } from '../weather/weatherManager'
+import type { RemoteAccessManager } from '../remote/remoteAccessManager'
+import type { MqttBridgeManager } from '../remote/mqttBridgeManager'
 import type { WindowEffectsController } from '../window/windowEffects'
 import { computeRestartRequirements, IpcAppError, registerIpcHandler } from './ipcRouter'
 
@@ -133,6 +150,8 @@ export interface RegisterHandlersDeps {
   updaterController: UpdaterController
   wallpaperManager: WallpaperManager
   weatherManager: WeatherManager
+  remoteAccessManager: RemoteAccessManager
+  mqttBridgeManager: MqttBridgeManager
   viewManager: ViewManager
   effects: WindowEffectsController
   logger: AppLogger
@@ -159,6 +178,8 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
     updaterController,
     wallpaperManager,
     weatherManager,
+    remoteAccessManager,
+    mqttBridgeManager,
     viewManager,
     effects,
     logger,
@@ -310,6 +331,7 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
       const saved = servicesStore.save(configToSave, {
         backup: getCurrentSettings().backupOnSave
       })
+      mqttBridgeManager.refreshIfConnected(true)
 
       return {
         config: saved,
@@ -330,6 +352,7 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
   registerIpcHandler<void, ServicesSaveResult>(ipcMain, IPC_CHANNELS.SERVICES_RESET, null, () => {
     requireAdmin()
     const defaults = servicesStore.reset({ backup: getCurrentSettings().backupOnSave })
+    mqttBridgeManager.refreshIfConnected(true)
     return {
       config: defaults,
       rawYaml: serializeServicesYaml(defaults),
@@ -1042,6 +1065,118 @@ export function registerIpcHandlers(deps: RegisterHandlersDeps): void {
     () => {
       requireAdmin()
       return weatherManager.detectLocation()
+    }
+  )
+
+  // --- Remote Access & Companion Web App ---
+  registerIpcHandler<void, RemoteAccessPublicState>(
+    ipcMain,
+    IPC_CHANNELS.REMOTE_GET_STATE,
+    null,
+    () => {
+      requireAdmin()
+      return remoteAccessManager.getPublicState()
+    }
+  )
+
+  registerIpcHandler<UpdateRemoteAccessConfigInput, RemoteAccessPublicState>(
+    ipcMain,
+    IPC_CHANNELS.REMOTE_UPDATE_CONFIG,
+    UpdateRemoteAccessConfigInputSchema,
+    (input) => {
+      requireAdmin()
+      return remoteAccessManager.updateConfig(input)
+    }
+  )
+
+  registerIpcHandler<void, RemoteAccessPublicState>(
+    ipcMain,
+    IPC_CHANNELS.REMOTE_START_PAIRING,
+    null,
+    () => {
+      requireAdmin()
+      return remoteAccessManager.startPairing()
+    }
+  )
+
+  registerIpcHandler<void, RemoteAccessPublicState>(
+    ipcMain,
+    IPC_CHANNELS.REMOTE_CANCEL_PAIRING,
+    null,
+    () => {
+      requireAdmin()
+      return remoteAccessManager.cancelPairing()
+    }
+  )
+
+  registerIpcHandler<RevokeRemoteItemInput, RemoteAccessPublicState>(
+    ipcMain,
+    IPC_CHANNELS.REMOTE_REVOKE_SESSION,
+    RevokeRemoteItemInputSchema,
+    (input) => {
+      requireAdmin()
+      return remoteAccessManager.revokeSession(input.id)
+    }
+  )
+
+  registerIpcHandler<void, RemoteAccessPublicState>(
+    ipcMain,
+    IPC_CHANNELS.REMOTE_REVOKE_ALL_SESSIONS,
+    null,
+    () => {
+      requireAdmin()
+      return remoteAccessManager.revokeAllSessions()
+    }
+  )
+
+  registerIpcHandler<CreateRemoteTokenInput, CreatedRemoteApiTokenResult>(
+    ipcMain,
+    IPC_CHANNELS.REMOTE_CREATE_TOKEN,
+    CreateRemoteTokenInputSchema,
+    (input) => {
+      requireAdmin()
+      return remoteAccessManager.createApiToken(input)
+    }
+  )
+
+  registerIpcHandler<RevokeRemoteItemInput, RemoteAccessPublicState>(
+    ipcMain,
+    IPC_CHANNELS.REMOTE_REVOKE_TOKEN,
+    RevokeRemoteItemInputSchema,
+    (input) => {
+      requireAdmin()
+      return remoteAccessManager.revokeApiToken(input.id)
+    }
+  )
+
+  // --- MQTT Bridge & Home Assistant Auto-Discovery ---
+  registerIpcHandler<void, MqttPublicState>(
+    ipcMain,
+    IPC_CHANNELS.MQTT_GET_STATE,
+    null,
+    () => {
+      requireAdmin()
+      return mqttBridgeManager.getPublicState()
+    }
+  )
+
+  registerIpcHandler<UpdateMqttConfigInput, MqttPublicState>(
+    ipcMain,
+    IPC_CHANNELS.MQTT_UPDATE_CONFIG,
+    UpdateMqttConfigInputSchema,
+    (input) => {
+      requireAdmin()
+      return mqttBridgeManager.updateConfig(input)
+    }
+  )
+
+  registerIpcHandler<void, MqttPublicState>(
+    ipcMain,
+    IPC_CHANNELS.MQTT_PUBLISH_NOW,
+    null,
+    () => {
+      requireAdmin()
+      return mqttBridgeManager.publishStateNow()
     }
   )
 

@@ -240,6 +240,24 @@ export class WallpaperManager {
     }
 
     const buffer = fs.readFileSync(filePath)
+    const baseName = path.basename(filePath, path.extname(filePath)).trim() || 'Wallpaper'
+    return this.importLocalImageBuffer(buffer, baseName, target)
+  }
+
+  public importLocalImageBuffer(
+    buffer: Buffer,
+    originalName: string,
+    target?: WallpaperTarget
+  ): { entry: LocalWallpaperView; state: WallpaperPublicState } {
+    if (buffer.byteLength === 0) {
+      throw new Error('Image data is empty.')
+    }
+    if (buffer.byteLength > MAX_WALLPAPER_BYTES) {
+      throw new Error(
+        `Image exceeds maximum allowed size (${Math.round(MAX_WALLPAPER_BYTES / (1024 * 1024))} MB).`
+      )
+    }
+
     const format = detectImageFormatFromBuffer(buffer)
     if (!format) {
       throw new Error('Selected file is not a supported raster image (PNG, JPEG, WebP, GIF, or AVIF).')
@@ -251,7 +269,7 @@ export class WallpaperManager {
     const destPath = path.join(this.wallpapersDir, fileName)
     writeBufferAtomic(destPath, buffer)
 
-    const baseName = path.basename(filePath, path.extname(filePath)).trim() || 'Wallpaper'
+    const baseName = path.basename(originalName, path.extname(originalName)).trim() || 'Wallpaper'
     const entry: LocalWallpaperEntry = {
       id,
       name: baseName.slice(0, 120),

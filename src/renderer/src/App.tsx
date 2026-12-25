@@ -8,6 +8,8 @@ import { useLockStore } from '@/stores/useLockStore'
 import { useUpdaterStore } from '@/stores/useUpdaterStore'
 import { useWallpaperStore } from '@/stores/useWallpaperStore'
 import { useWeatherStore } from '@/stores/useWeatherStore'
+import { useRemoteAccessStore } from '@/stores/useRemoteAccessStore'
+import { useMqttStore } from '@/stores/useMqttStore'
 import { ShellLayout } from '@/components/layout/ShellLayout'
 
 export function App(): React.JSX.Element {
@@ -32,6 +34,11 @@ export function App(): React.JSX.Element {
   const applyWallpaperStateEvent = useWallpaperStore((s) => s.applyStateEvent)
   const loadWeatherState = useWeatherStore((s) => s.loadState)
   const applyWeatherStateEvent = useWeatherStore((s) => s.applyStateEvent)
+  const applyRemoteStateEvent = useRemoteAccessStore((s) => s.applyStateEvent)
+  const applyMqttStateEvent = useMqttStore((s) => s.applyStateEvent)
+  const pushRemoteToast = useAppStore((s) => s.pushRemoteToast)
+  const dismissRemoteToast = useAppStore((s) => s.dismissRemoteToast)
+  const setZenMode = useAppStore((s) => s.setZenMode)
 
   useEffect(() => {
     void initialize()
@@ -79,8 +86,50 @@ export function App(): React.JSX.Element {
     const unsubWeatherState = window.homeos?.onWeatherStateChanged((state) => {
       applyWeatherStateEvent(state)
     })
+    const unsubRemoteState = window.homeos?.onRemoteAccessStateChanged?.((state) => {
+      applyRemoteStateEvent(state)
+    })
+    const unsubMqttState = window.homeos?.onMqttStateChanged?.((state) => {
+      applyMqttStateEvent(state)
+    })
+    const unsubRemoteNavigate = window.homeos?.onRemoteNavigate?.((evt) => {
+      selectService(evt.serviceId)
+      if (evt.serviceId === null) {
+        setZenMode(false)
+      }
+    })
+    const toastTimers = new Map<string, number>()
+    const unsubRemoteToast = window.homeos?.onRemoteToast?.((toast) => {
+      pushRemoteToast(toast)
+      const prev = toastTimers.get(toast.id)
+      if (prev !== undefined) window.clearTimeout(prev)
+      const timer = window.setTimeout(() => {
+        toastTimers.delete(toast.id)
+        dismissRemoteToast(toast.id)
+      }, toast.durationMs)
+      toastTimers.set(toast.id, timer)
+    })
+    const unsubRemoteData = window.homeos?.onRemoteDataChanged?.((evt) => {
+      if (evt.scope === 'services' || evt.scope === 'all') {
+        void loadServices()
+      }
+      if (evt.scope === 'settings' || evt.scope === 'all') {
+        void initialize()
+      }
+      if (evt.scope === 'tls' || evt.scope === 'all') {
+        void loadTrustedHosts()
+      }
+      if (evt.scope === 'all') {
+        void loadWallpaperState()
+        void loadWeatherState()
+      }
+    })
 
     return () => {
+      for (const timer of toastTimers.values()) {
+        window.clearTimeout(timer)
+      }
+      toastTimers.clear()
       unsubFullscreen?.()
       unsubMaximized?.()
       unsubViewState?.()
@@ -90,6 +139,11 @@ export function App(): React.JSX.Element {
       unsubUpdaterState?.()
       unsubWallpaperState?.()
       unsubWeatherState?.()
+      unsubRemoteState?.()
+      unsubMqttState?.()
+      unsubRemoteNavigate?.()
+      unsubRemoteToast?.()
+      unsubRemoteData?.()
     }
   }, [
     initialize,
@@ -106,7 +160,13 @@ export function App(): React.JSX.Element {
     applyLockStateEvent,
     applyUpdaterStateEvent,
     applyWallpaperStateEvent,
-    applyWeatherStateEvent
+    applyWeatherStateEvent,
+    applyRemoteStateEvent,
+    applyMqttStateEvent,
+    pushRemoteToast,
+    dismissRemoteToast,
+    selectService,
+    setZenMode
   ])
 
   useEffect(() => {

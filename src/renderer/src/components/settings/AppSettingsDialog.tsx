@@ -23,12 +23,14 @@ import {
   type PanelContext
 } from './AppSettingsPanels'
 import { SecurityPanel } from './SecurityPanel'
+import { RemoteAccessPanel } from './RemoteAccessPanel'
 
 export type SettingsCategory =
   | 'general'
   | 'appearance'
   | 'device'
   | 'security'
+  | 'remote'
   | 'updates'
   | 'data'
   | 'advanced'
@@ -39,6 +41,7 @@ const CATEGORIES: TabDef<SettingsCategory>[] = [
   { id: 'appearance', label: 'Appearance', icon: 'lucide:palette' },
   { id: 'device', label: 'Device', icon: 'lucide:monitor-smartphone' },
   { id: 'security', label: 'Security', icon: 'lucide:shield' },
+  { id: 'remote', label: 'Remote Access', icon: 'lucide:smartphone' },
   { id: 'updates', label: 'Updates', icon: 'lucide:download' },
   { id: 'data', label: 'Backup & Data', icon: 'lucide:database' },
   { id: 'advanced', label: 'Advanced', icon: 'lucide:wrench' }
@@ -158,6 +161,7 @@ export function AppSettingsDialog(): React.JSX.Element {
             {category === 'appearance' && <AppearancePanel ctx={ctx} />}
             {category === 'device' && <DevicePanel ctx={ctx} />}
             {category === 'security' && <SecurityPanel ctx={ctx} />}
+            {category === 'remote' && <RemoteAccessPanel ctx={ctx} />}
             {category === 'updates' && <UpdatesPanel ctx={ctx} />}
             {category === 'data' && <DataPanel ctx={ctx} />}
             {category === 'advanced' && <AdvancedPanel ctx={ctx} />}

@@ -58,6 +58,8 @@ export function ShellLayout(): React.JSX.Element {
   const setZenMode = useAppStore((s) => s.setZenMode)
   const appError = useAppStore((s) => s.error)
   const clearAppError = useAppStore((s) => s.clearError)
+  const remoteToasts = useAppStore((s) => s.remoteToasts)
+  const dismissRemoteToast = useAppStore((s) => s.dismissRemoteToast)
 
   const servicesConfig = useServicesStore((s) => s.config)
   const activeServiceId = useServicesStore((s) => s.activeServiceId)
@@ -336,6 +338,38 @@ export function ShellLayout(): React.JSX.Element {
             <UpdateBanner />
           </>
         )}
+
+        {remoteToasts.map((toast) => (
+          <div
+            key={toast.id}
+            role="status"
+            data-testid="remote-toast-banner"
+            data-tone={toast.tone}
+            className={cn(
+              'flex shrink-0 items-center justify-between gap-3 border-b px-4 py-2 text-xs',
+              toast.tone === 'danger'
+                ? 'border-red-500/40 bg-red-500/15 text-red-200'
+                : toast.tone === 'warning'
+                  ? 'border-amber-500/40 bg-amber-500/15 text-amber-200'
+                  : toast.tone === 'success'
+                    ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200'
+                    : 'border-sky-500/40 bg-sky-500/15 text-sky-200'
+            )}
+          >
+            <div className="min-w-0">
+              <span className="font-semibold">{toast.title}: </span>
+              <span>{toast.message}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => dismissRemoteToast(toast.id)}
+              aria-label={`Dismiss ${toast.title}`}
+              className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded hover:bg-white/10"
+            >
+              <Icon icon="lucide:x" className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        ))}
 
         {bannerError && (
           <div

@@ -58,6 +58,16 @@ import type {
   WeatherLocation,
   WeatherPublicState
 } from './weatherSchemas'
+import type {
+  CreatedRemoteApiTokenResult,
+  CreateRemoteTokenInput,
+  RemoteAccessPublicState,
+  RemoteDataChangedEvent,
+  RemoteNavigateEvent,
+  RemoteToastPayload,
+  UpdateRemoteAccessConfigInput
+} from './remoteSchemas'
+import type { MqttPublicState, UpdateMqttConfigInput } from './mqttSchemas'
 
 export interface HomeOsApi {
   getAppInfo: () => Promise<IpcResult<AppInfo>>
@@ -131,6 +141,26 @@ export interface HomeOsApi {
   searchWeatherLocations: (query: string) => Promise<IpcResult<WeatherLocation[]>>
   detectWeatherLocation: () => Promise<IpcResult<WeatherLocation>>
   onWeatherStateChanged: (callback: (state: WeatherPublicState) => void) => () => void
+  getRemoteAccessState: () => Promise<IpcResult<RemoteAccessPublicState>>
+  updateRemoteAccessConfig: (
+    input: UpdateRemoteAccessConfigInput
+  ) => Promise<IpcResult<RemoteAccessPublicState>>
+  startRemotePairing: () => Promise<IpcResult<RemoteAccessPublicState>>
+  cancelRemotePairing: () => Promise<IpcResult<RemoteAccessPublicState>>
+  revokeRemoteSession: (id: string) => Promise<IpcResult<RemoteAccessPublicState>>
+  revokeAllRemoteSessions: () => Promise<IpcResult<RemoteAccessPublicState>>
+  createRemoteApiToken: (
+    input: CreateRemoteTokenInput
+  ) => Promise<IpcResult<CreatedRemoteApiTokenResult>>
+  revokeRemoteApiToken: (id: string) => Promise<IpcResult<RemoteAccessPublicState>>
+  onRemoteAccessStateChanged: (callback: (state: RemoteAccessPublicState) => void) => () => void
+  onRemoteNavigate: (callback: (event: RemoteNavigateEvent) => void) => () => void
+  onRemoteToast: (callback: (toast: RemoteToastPayload) => void) => () => void
+  onRemoteDataChanged: (callback: (event: RemoteDataChangedEvent) => void) => () => void
+  getMqttState: () => Promise<IpcResult<MqttPublicState>>
+  updateMqttConfig: (input: UpdateMqttConfigInput) => Promise<IpcResult<MqttPublicState>>
+  publishMqttNow: () => Promise<IpcResult<MqttPublicState>>
+  onMqttStateChanged: (callback: (state: MqttPublicState) => void) => () => void
   reload: () => Promise<IpcResult<void>>
   forceReload: () => Promise<IpcResult<void>>
   relaunch: () => Promise<IpcResult<void>>

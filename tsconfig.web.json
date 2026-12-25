@@ -18,12 +18,14 @@
     "baseUrl": ".",
     "paths": {
       "@/*": ["src/renderer/src/*"],
+      "@companion/*": ["src/companion/src/*"],
       "@shared/*": ["src/shared/*"]
     }
   },
   "include": [
     "vitest.renderer.config.ts",
     "src/renderer/src/**/*",
+    "src/companion/src/**/*",
     "src/shared/**/*",
     "tests/renderer/**/*"
   ]
