@@ -47,8 +47,8 @@ export function YamlEditor({
   const tone = validating ? 'pending' : validation?.valid ? 'valid' : validation ? 'invalid' : 'idle'
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain p-4">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
         <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
           Validated live against the HomeOS schema (syntax, URLs, duplicate names).
         </p>
@@ -62,14 +62,14 @@ export function YamlEditor({
         </div>
       </div>
 
-      <StatusBanner status={notice} />
+      <StatusBanner status={notice} className="shrink-0" />
 
       <div
         data-testid="yaml-validation-banner"
         role="status"
         aria-live="polite"
         className={cn(
-          'banner flex flex-wrap items-center justify-between gap-2',
+          'banner flex shrink-0 flex-wrap items-center justify-between gap-2',
           tone === 'valid' && 'banner-success',
           tone === 'invalid' && 'banner-error',
           (tone === 'pending' || tone === 'idle') && 'banner-info'
@@ -112,7 +112,7 @@ export function YamlEditor({
       </div>
 
       <div
-        className="relative flex min-h-48 flex-1 overflow-hidden rounded-xl border focus-within:border-[var(--accent)]"
+        className="relative flex min-h-24 flex-1 overflow-hidden rounded-xl border focus-within:border-[var(--accent)]"
         style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
       >
         <div
@@ -155,7 +155,7 @@ export function YamlEditor({
       </div>
 
       {validation && !validation.valid && validation.issues && validation.issues.length > 1 && (
-        <ul className="banner banner-error max-h-28 list-inside list-disc overflow-y-auto" aria-label="YAML issues">
+        <ul className="banner banner-error max-h-28 shrink-0 list-inside list-disc overflow-y-auto" aria-label="YAML issues">
           {validation.issues.map((issue, idx) => (
             <li key={idx}>
               {issue.path ? `${issue.path}: ` : ''}

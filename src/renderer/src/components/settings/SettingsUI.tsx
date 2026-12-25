@@ -216,7 +216,7 @@ export function SettingsDialogShell({
             ref={bodyRef}
             className={cn(
               'flex min-h-0 flex-1 flex-col',
-              scrollBody && 'gap-6 overflow-y-auto overscroll-contain p-5',
+              scrollBody ? 'gap-6 overflow-y-auto overscroll-contain p-5' : 'overflow-hidden',
               bodyClassName
             )}
           >

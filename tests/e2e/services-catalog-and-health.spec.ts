@@ -225,4 +225,81 @@ test.describe('Services Catalog, Search & Health Checks', () => {
       removeDirSafe(userDataDir)
     }
   })
+
+  test('keeps YAML Editor Save Changes clickable above virtual keyboard on compact screens', async () => {
+    const userDataDir = createTempUserDataDir()
+    const app = await launchHomeOs(userDataDir)
+
+    try {
+      const page = await app.firstWindow()
+      await expect(page.getByTestId('service-card')).toHaveCount(6)
+
+      await app.evaluate(({ BrowserWindow }) => {
+        BrowserWindow.getAllWindows()[0]?.setSize(1024, 728)
+      })
+      await page.waitForTimeout(200)
+
+      await page.getByTestId('sidebar').getByRole('button', { name: 'Manage Services' }).click()
+      const dialog = page.getByTestId('service-manager-dialog')
+      await dialog.getByRole('tab', { name: 'YAML Editor' }).click()
+
+      const editor = dialog.getByTestId('yaml-editor')
+      const validYaml = [
+        'groups:',
+        '  - name: IIoT',
+        '    icon: mdi:chip',
+        '    services:',
+        '      - name: EMQX Broker',
+        '        url: http://10.0.10.200:18083',
+        '        icon: mdi:email-arrow-right-outline',
+        '        description: MQTT broker UI',
+        '        pinned: true'
+      ].join('\n')
+
+      await editor.fill(validYaml)
+      await expect(dialog.getByTestId('yaml-validation-banner')).toContainText('Valid YAML')
+      const vk = page.getByTestId('virtual-keyboard')
+      await expect(vk).toBeVisible()
+
+      const saveBtn = dialog.getByRole('button', { name: 'Save Changes' })
+      await expect(saveBtn).toBeEnabled()
+
+      const layoutCheck = await page.evaluate(() => {
+        const dlg = document.querySelector('[data-testid="service-manager-dialog"]')
+        const save = dlg
+          ? Array.from(dlg.querySelectorAll('button')).find((b) => b.textContent?.includes('Save Changes'))
+          : null
+        if (!dlg || !save) return { ok: false, scrollTop: -1, hitIsSave: false }
+        const sr = save.getBoundingClientRect()
+        const hit = document.elementFromPoint(sr.left + sr.width / 2, sr.top + sr.height / 2)
+        return {
+          ok: true,
+          scrollTop: dlg.scrollTop,
+          hitIsSave: Boolean(hit && (hit === save || save.contains(hit)))
+        }
+      })
+
+      expect(layoutCheck.ok).toBe(true)
+      expect(layoutCheck.scrollTop).toBe(0)
+      expect(layoutCheck.hitIsSave).toBe(true)
+
+      const dialogBox = await dialog.boundingBox()
+      const saveBox = await saveBtn.boundingBox()
+      const vkBox = await vk.boundingBox()
+      expect(dialogBox).not.toBeNull()
+      expect(saveBox).not.toBeNull()
+      expect(vkBox).not.toBeNull()
+      if (dialogBox && saveBox && vkBox) {
+        expect(saveBox.y).toBeGreaterThanOrEqual(dialogBox.y)
+        expect(saveBox.y + saveBox.height).toBeLessThanOrEqual(dialogBox.y + dialogBox.height + 1)
+        expect(saveBox.y + saveBox.height).toBeLessThanOrEqual(vkBox.y)
+      }
+
+      await saveBtn.click()
+      await expect(dialog.getByText('services.yaml saved successfully.')).toBeVisible()
+    } finally {
+      await app.close()
+      removeDirSafe(userDataDir)
+    }
+  })
 })

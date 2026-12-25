@@ -415,7 +415,7 @@ export function ServiceManagerDialog(): React.JSX.Element {
       </div>
 
       {tab === 'visual' ? (
-        <TabPanel idPrefix={TAB_PREFIX} tabId="visual" className="flex min-h-0 flex-1 flex-col">
+        <TabPanel idPrefix={TAB_PREFIX} tabId="visual" className="flex min-h-0 flex-1 flex-col overflow-hidden">
           <div className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[minmax(260px,320px)_1fr]">
             <aside
               aria-label="Groups and services"
@@ -496,7 +496,7 @@ export function ServiceManagerDialog(): React.JSX.Element {
           </div>
         </TabPanel>
       ) : (
-        <TabPanel idPrefix={TAB_PREFIX} tabId="yaml" className="flex min-h-0 flex-1 flex-col">
+        <TabPanel idPrefix={TAB_PREFIX} tabId="yaml" className="flex min-h-0 flex-1 flex-col overflow-hidden">
           <YamlEditor
             value={yamlText}
             onChange={(next) => {
