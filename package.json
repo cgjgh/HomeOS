@@ -1,6 +1,6 @@
 {
   "name": "homeos",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "private": true,
   "description": "Touch-first kiosk dashboard shell for Raspberry Pi 4/5 and Windows",
   "main": "./out/main/index.js",
